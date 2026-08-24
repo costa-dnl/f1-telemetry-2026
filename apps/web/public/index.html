@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b0d10">
+    <title>F1 Telemetry 2026</title>
+    <link rel="stylesheet" href="/styles/dashboard.css">
+  </head>
+  <body>
+    <main class="dashboard">
+      <header>
+        <div class="brand">
+          <img class="brand-logo" src="/brand/logo.png" alt="Logo do painel">
+          <div>
+            <p class="eyebrow">F1 25 · UDP 2026</p>
+            <h1>Telemetria ao vivo</h1>
+          </div>
+        </div>
+        <div id="connection" class="connection waiting"><span></span>Aguardando telemetria</div>
+      </header>
+
+      <section class="track-strip" aria-label="Informações da pista"><div><span>Pista</span><strong data-field="track-name">—</strong></div><div><span>Sessão</span><strong data-field="strip-session">—</strong></div><div><span>Volta</span><strong data-field="strip-lap">—</strong></div><div><span>Clima</span><strong data-field="strip-weather">—</strong></div><div><span>Bandeira</span><strong data-field="strip-flag">—</strong></div><div><span>SC/VSC</span><strong data-field="strip-sc">—</strong></div></section>
+      <nav class="mode-nav" aria-label="Modo do painel"><a href="#global/overview" data-mode="global">Geral</a><a href="#driver/hud" data-mode="driver">Piloto</a><div id="driver-picker-wrap"><label for="driver-picker">Piloto analisado</label><select id="driver-picker"></select></div></nav>
+      <nav id="sub-nav" class="app-nav" aria-label="Telas do modo atual"></nav>
+
+      <section class="view driver-view" data-view="driver" hidden>
+        <div class="driver-toolbar"><div><p class="eyebrow">Visão de corrida</p><h2>Painel do piloto</h2></div><button id="driver-fullscreen" type="button">Tela cheia</button></div>
+        <div id="driver-alert" class="driver-alert clear"><span data-field="driver-alert-label">PISTA LIVRE</span><strong data-field="driver-alert-text">Tudo normal</strong></div>
+        <div class="driver-primary">
+          <article class="driver-speed"><span>Velocidade</span><strong data-field="driver-speed">—</strong><small data-field="driver-speed-unit">km/h</small></article>
+          <article class="driver-gear"><span>Marcha</span><strong data-field="driver-gear">—</strong><section class="driver-radar" aria-label="Radar de proximidade"><div class="radar-side left" data-field="radar-left"><span>ESQ</span></div><div class="radar-car"><i></i><small data-field="radar-approach">Livre</small></div><div class="radar-side right" data-field="radar-right"><span>DIR</span></div></section></article>
+          <article class="driver-rpm"><span>RPM</span><strong data-field="driver-rpm">—</strong><div id="driver-shift-lights" class="shift-lights" aria-label="Luzes de troca de marcha"></div></article>
+        </div>
+        <div class="driver-neighbours"><div><span>À FRENTE</span><strong data-field="driver-ahead-full">—</strong></div><div><span>ATRÁS</span><strong data-field="driver-behind-full">—</strong></div></div>
+        <div class="driver-race-grid">
+          <article><span>Posição</span><strong data-field="driver-position">—</strong><small data-field="driver-nearby">Sem intervalos</small></article>
+          <article><span>Volta</span><strong data-field="driver-lap">—</strong><small data-field="driver-total-laps">de —</small></article>
+          <article class="driver-delta"><span>Delta</span><strong data-field="driver-delta">—</strong><small data-field="driver-lap-valid">Aguardando volta</small></article>
+          <article><span>Combustível</span><strong data-field="driver-fuel">—</strong><small data-field="driver-fuel-laps">— voltas</small></article>
+          <article class="driver-ers"><span>ERS disponível</span><strong data-field="driver-ers-percent">—%</strong><div class="resource-bar"><i data-field="driver-ers-bar"></i></div><small data-field="driver-ers">— MJ</small></article>
+          <article><span>Pneus</span><strong data-field="driver-tyres">—</strong><small data-field="driver-wear">Desgaste —</small></article>
+        </div>
+        <div class="driver-secondary">
+          <div id="driver-aero" class="driver-aero unavailable"><span data-field="driver-aero-label">DRS / ASA ATIVA</span><strong data-field="driver-aero-state">INDISPONÍVEL</strong><small data-field="driver-aero-distance">Fora da zona de ativação</small></div>
+          <section class="driver-map" aria-label="Minimapa do piloto"><div class="driver-map-heading"><span>MINIMAPA</span><div><button id="map-whole" type="button">Pista inteira</button><button id="map-follow" type="button">Seguir piloto</button></div></div><div class="driver-map-stage"><svg id="driver-known-track" aria-label="Mapa conhecido da pista" hidden></svg><canvas id="driver-minimap"></canvas></div></section>
+        </div>
+      </section>
+
+      <div class="view" data-view="general">
+      <section id="global-summary" class="global-summary"><article><span>Líder</span><strong data-field="global-leader">—</strong></article><article><span>Melhor volta</span><strong data-field="global-best-lap">—</strong><small data-field="global-best-driver">—</small></article><article><span>Carros ativos</span><strong data-field="global-active">—</strong></article><article><span>Ocorrências</span><strong data-field="global-events">—</strong></article></section>
+
+      <section class="hero" aria-label="Telemetria principal">
+        <article class="speed-card"><span>Velocidade</span><strong id="speed">—</strong><small>km/h</small></article>
+        <article class="gear-card"><span>Marcha</span><strong id="gear">—</strong></article>
+        <article class="rpm-card"><span>Motor</span><strong id="rpm">—</strong><small>RPM</small><div id="global-shift-lights" class="shift-lights" aria-label="Luzes de RPM"></div></article>
+      </section>
+
+      <section class="minimap-panel" aria-label="Minimapa da pista">
+        <div class="panel-heading"><div><span>Posições em tempo real</span><h2>Minimapa</h2></div><small><i></i> Selecionado <i></i> Outros pilotos</small></div>
+        <div class="map-stage"><svg id="known-track" aria-label="Mapa conhecido da pista" hidden></svg><canvas id="minimap"></canvas></div>
+        <p id="map-hint">O traçado será desenhado conforme o carro percorre a pista.</p>
+      </section>
+
+      <section class="timing" aria-label="Corrida e tempos">
+        <article><span>Posição</span><strong id="position">—</strong></article>
+        <article><span>Volta</span><strong id="lap">—</strong></article>
+        <article><span>Última volta</span><strong id="last-lap">—:—.---</strong></article>
+        <article><span>Melhor volta</span><strong id="best-lap">—:—.---</strong></article>
+      </section>
+
+      <section class="systems" aria-label="Estado do carro">
+        <article><span>Combustível</span><strong id="fuel">—</strong><small id="fuel-laps">— voltas</small></article>
+        <article><span>ERS</span><strong id="ers">—</strong><small id="ers-mode">Modo —</small></article>
+        <article><span>Pneus</span><strong id="tyres">—</strong><small id="tyre-age">— voltas</small></article>
+        <article><span>Desgaste médio</span><strong id="wear">—</strong><small>%</small></article>
+        <article><span>Aerodinâmica</span><strong id="aero">—</strong><small id="overtake">Overtake —</small></article>
+        <article><span>Danos</span><strong id="damage">—</strong><small id="faults">Sistema normal</small></article>
+      </section>
+
+      <section class="session-panel" aria-label="Estado da sessão">
+        <div><span>Sessão</span><strong id="session-type">—</strong></div>
+        <div><span>Clima</span><strong id="weather">—</strong></div>
+        <div><span>Temperaturas</span><strong id="temperatures">—</strong></div>
+        <div><span>Previsão</span><strong id="forecast">—</strong></div>
+        <div><span>Bandeira</span><strong id="flag">—</strong></div>
+        <div><span>Safety Car</span><strong id="safety-car">—</strong></div>
+        <div><span>À frente</span><strong data-field="ahead-driver">—</strong></div>
+        <div><span>Atrás</span><strong data-field="behind-driver">—</strong></div>
+      </section>
+      </div>
+
+      <section class="view specialist" data-view="global-timing" hidden><div class="view-title"><p class="eyebrow">Toda a sessão</p><h2>Melhores tempos</h2></div><div id="global-best" class="delta-hero"></div><div id="global-timing-rows" class="data-table"></div></section>
+      <section class="view specialist" data-view="global-tyres" hidden><div class="view-title"><p class="eyebrow">Todos os carros</p><h2>Pneus e stints</h2></div><div id="global-tyre-rows" class="data-table"></div></section>
+
+      <section class="view specialist" data-view="timing" hidden>
+        <div class="view-title"><p class="eyebrow">Análise de ritmo</p><h2>Tempos e delta</h2></div>
+        <div class="detail-grid"><article><span>Volta atual</span><strong data-field="current-lap">—</strong></article><article><span>Posição</span><strong data-field="race-position">—</strong></article><article><span>Última volta</span><strong data-field="last-time">—</strong></article><article><span>Melhor volta</span><strong data-field="best-time">—</strong></article></div>
+        <div class="delta-hero"><div><span>Delta em tempo real</span><strong data-field="live-delta">Aguardando referência</strong></div><small data-field="reference-time">Complete uma volta válida</small></div>
+        <div class="sector-grid"><article><span>Setor 1</span><strong data-field="sector-1">—</strong><small data-field="best-sector-1">Melhor —</small></article><article><span>Setor 2</span><strong data-field="sector-2">—</strong><small data-field="best-sector-2">Melhor —</small></article><article><span>Setor 3</span><strong data-field="sector-3">—</strong><small data-field="best-sector-3">Melhor —</small></article><article><span>Volta em andamento</span><strong data-field="current-time">—</strong><small data-field="lap-validity">Válida</small></article></div>
+        <div id="driver-lap-history" class="data-table lap-history"></div>
+      </section>
+
+      <section class="view specialist" data-view="tyres" hidden>
+        <div class="view-title"><p class="eyebrow">Condição dos pneus</p><h2>Temperaturas, pressão e desgaste</h2></div>
+        <div id="wheel-grid" class="wheel-grid"></div>
+      </section>
+
+      <section class="view specialist" data-view="strategy" hidden>
+        <div class="view-title"><p class="eyebrow">Planejamento da corrida</p><h2>Estratégia e combustível</h2></div>
+        <div class="detail-grid"><article><span>Combustível</span><strong data-field="strategy-fuel">—</strong></article><article><span>Autonomia</span><strong data-field="strategy-laps">—</strong></article><article><span>Idade do pneu</span><strong data-field="strategy-tyre-age">—</strong></article><article><span>Previsão de chuva</span><strong data-field="strategy-rain">—</strong></article></div>
+        <div class="empty-state strategy-advice"><strong data-field="strategy-recommendation">Recomendação estratégica indisponível</strong><p data-field="strategy-confidence">Aguardando dados suficientes e confiáveis.</p></div>
+      </section>
+
+      <section class="view specialist" data-view="classification" hidden>
+        <div class="view-title"><p class="eyebrow">Ordem da corrida</p><h2>Classificação e intervalos</h2></div>
+        <div class="classification-table"><div class="table-head"><span>POS</span><span>PILOTO</span><span>VOLTA</span><span>INTERVALO</span></div><div id="classification-rows"></div></div>
+      </section>
+
+      <section class="view specialist" data-view="damage" hidden>
+        <div class="view-title"><p class="eyebrow">Integridade do carro</p><h2>Danos e sistemas</h2></div>
+        <div id="damage-grid" class="detail-grid"></div>
+      </section>
+
+      <section class="view specialist" data-view="report" hidden>
+        <div class="view-title"><p class="eyebrow">Linha do tempo da sessão</p><h2>Relatório da prova</h2></div>
+        <div id="report-summary" class="report-summary"></div>
+        <div id="race-report" class="race-report"><div class="empty-state"><strong>Nenhuma ocorrência registrada</strong><p>Eventos aparecerão aqui durante a sessão.</p></div></div>
+      </section>
+
+      <section class="view specialist" data-view="engineer" hidden>
+        <div class="view-title"><p class="eyebrow">Comunicação de corrida</p><h2>Engenheiro</h2></div>
+        <div class="engineer-card voice-control"><div class="engineer-icon">◉</div><div class="voice-copy"><strong data-field="voice-status">Engenheiro silenciado</strong><p data-field="voice-detail">Ative o áudio para receber avisos durante a corrida.</p></div><button id="voice-toggle" type="button">Ativar áudio</button><button id="voice-test" type="button">Testar voz</button></div>
+        <div class="voice-settings"><label>Voz<select id="voice-select"><option value="">Automática em português</option></select></label><label>Volume<input id="voice-volume" type="range" min="0" max="1" step="0.05" value="0.85"></label><label><input id="voice-files" type="checkbox" checked> Preferir áudios gravados</label></div>
+        <div class="engineer-now"><span>Mensagem atual</span><strong data-field="engineer-current">Nenhuma mensagem</strong></div>
+        <div id="engineer-history" class="race-report"><div class="empty-state"><strong>Histórico vazio</strong><p>As mensagens autorizadas aparecerão aqui.</p></div></div>
+      </section>
+
+      <section class="view specialist" data-view="diagnostics" hidden>
+        <div class="view-title"><p class="eyebrow">Saúde da conexão</p><h2>Diagnóstico UDP</h2></div>
+        <div id="diagnostic-grid" class="detail-grid"></div>
+      </section>
+
+      <section class="view specialist" data-view="settings" hidden>
+        <div class="view-title"><p class="eyebrow">Preferências locais</p><h2>Configurações</h2></div>
+        <div class="settings-card"><label for="speed-unit">Unidade de velocidade</label><select id="speed-unit"><option value="kph">km/h</option><option value="mph">mph</option></select><p>Esta preferência fica salva somente neste navegador.</p></div>
+        <div class="capture-card"><div><p class="eyebrow">Captura protegida</p><h3>Gravação da telemetria real</h3><p id="capture-status">Consultando o gravador…</p><small id="capture-details">Cada gravação cria um arquivo principal e uma cópia espelhada.</small></div><div class="capture-actions"><input id="capture-label" maxlength="80" value="teste-jogo-real" aria-label="Nome da gravação"><button id="capture-start" type="button">Iniciar gravação</button><button id="capture-stop" class="danger" type="button" disabled>Finalizar e proteger</button></div></div>
+      </section>
+
+      <footer><span id="ws-status">Painel iniciando…</span><span id="session">Sessão —</span></footer>
+    </main>
+    <script type="module" src="/scripts/dashboard.js"></script>
+  </body>
+</html>

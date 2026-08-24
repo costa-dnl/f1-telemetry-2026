@@ -1,0 +1,23 @@
+{
+  "name": "f1-telemetry",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/*", "packages/*", "tools/*"],
+  "scripts": {
+    "dev": "npm run build -w @f1/protocol-2026 && npm run dev -w @f1/server",
+    "build": "npm run build -w @f1/protocol-2026 && npm run build -w @f1/server",
+    "start": "npm run start -w @f1/server",
+    "test": "vitest run --pool=threads",
+    "test:watch": "vitest --pool=threads",
+    "simulate": "npm run simulate -w @f1/telemetry-tools --",
+    "replay": "npm run replay -w @f1/telemetry-tools --",
+    "analyze": "npm run analyze -w @f1/telemetry-tools --"
+  },
+  "engines": { "node": ">=20" },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

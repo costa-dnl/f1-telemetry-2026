@@ -1,0 +1,8 @@
+{
+  "name": "F1 Telemetry 2026",
+  "product": "Painel local de telemetria de corrida",
+  "locale": "pt-BR",
+  "logo": { "path": "assets/logo.png", "mimeType": "image/png", "alt": "Logo F1 Telemetry 2026" },
+  "colors": { "background": "#0d1014", "surface": "#11151a", "accent": "#ffb000", "success": "#42e67d", "danger": "#ff505b" },
+  "technology": { "frontend": ["HTML", "CSS", "JavaScript"], "backend": ["Node.js", "Fastify", "TypeScript"], "protocol": "F1 25 UDP 2026" }
+}

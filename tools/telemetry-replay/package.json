@@ -1,0 +1,8 @@
+{
+  "name": "@f1/telemetry-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "simulate": "tsx src/cli.ts simulate", "replay": "tsx src/cli.ts replay", "analyze": "tsx src/cli.ts analyze" },
+  "devDependencies": { "tsx": "^4.20.0" }
+}
