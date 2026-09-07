@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "scripts": { "simulate": "tsx src/cli.ts simulate", "replay": "tsx src/cli.ts replay", "analyze": "tsx src/cli.ts analyze" },
-  "devDependencies": { "tsx": "^4.20.0" }
+  "devDependencies": { "tsx": "^4.23.13" }
 }
