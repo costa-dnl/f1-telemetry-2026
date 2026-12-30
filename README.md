@@ -75,3 +75,9 @@ npm run replay -- --file captures/minha-sessao.f1tr --speed 2
 ## Privacidade das capturas
 
 Arquivos `.f1tr`, `captures/` e `recordings-protected/` são ignorados independentemente da localização. Eles podem conter nomes de participantes e nunca devem ser anexados a issues ou pull requests sem anonimização e consentimento.
+
+## Licença
+
+Copyright (C) 2026 costa-dnl
+
+Este projeto é distribuído sob a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`), sem qualquer garantia.
