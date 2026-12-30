@@ -13,7 +13,7 @@ Painel em tempo real para a telemetria UDP do F1 25 com o 2026 Season Pack. O ba
 
 ## Executar
 
-Requer Node.js 20 ou superior.
+Requer Node.js 22.12 ou superior.
 
 ```bash
 npm install

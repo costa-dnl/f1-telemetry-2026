@@ -1,7 +1,7 @@
 param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $projectPath = $PSScriptRoot
-if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js 20 ou superior não foi encontrado.' }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { throw 'Node.js 22.12 ou superior não foi encontrado.' }
 Push-Location $projectPath
 try {
   if (-not (Test-Path -LiteralPath (Join-Path $projectPath 'node_modules'))) { & npm.cmd ci; if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar dependências.' } }

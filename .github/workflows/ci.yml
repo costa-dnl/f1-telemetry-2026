@@ -21,9 +21,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Baixar código
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
       - name: Configurar Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -52,7 +52,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Validar PowerShell
         shell: powershell
         run: |

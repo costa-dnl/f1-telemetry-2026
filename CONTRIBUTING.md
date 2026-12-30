@@ -2,7 +2,7 @@
 
 ## Preparação
 
-Use Node.js 20 ou superior e execute `npm ci`, `npm test` e `npm run build`. Mudanças visíveis também devem ser testadas no navegador com o simulador ou replay.
+Use Node.js 22.12 ou superior e execute `npm ci`, `npm test` e `npm run build`. Mudanças visíveis também devem ser testadas no navegador com o simulador ou replay.
 
 ## Regras de dados
 

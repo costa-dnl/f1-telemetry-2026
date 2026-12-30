@@ -3,7 +3,11 @@
   "private": true,
   "version": "0.1.0",
   "license": "GPL-3.0-only",
-  "workspaces": ["apps/*", "packages/*", "tools/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "tools/*"
+  ],
   "scripts": {
     "dev": "npm run build -w @f1/protocol-2026 && npm run dev -w @f1/server",
     "build": "npm run build -w @f1/protocol-2026 && npm run build -w @f1/server",
@@ -14,11 +18,13 @@
     "replay": "npm run replay -w @f1/telemetry-tools --",
     "analyze": "npm run analyze -w @f1/telemetry-tools --"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@types/ws": "^8.18.0",
-    "typescript": "^5.9.0",
-    "vitest": "^3.2.0"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   }
 }
