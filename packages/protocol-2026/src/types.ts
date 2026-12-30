@@ -65,9 +65,11 @@ export interface PlayerLapData {
   currentLapInvalid: boolean;
   lapDistanceM: number;
   totalDistanceM: number;
+  safetyCarDeltaMs: number;
 }
-export interface CarLapSummary { carIndex: number; position: number; currentLap: number; lastLapTimeMs: number; currentLapTimeMs: number; sector1TimeMs: number; sector2TimeMs: number; sector: number; currentLapInvalid: boolean; gapToFrontMs: number; gapToLeaderMs: number; pitStatus: number; resultStatus: number; lapDistanceM: number; }
-export interface Participant { carIndex: number; name: string; aiControlled: boolean; driverId: number; teamId: number; raceNumber: number; telemetryPublic: boolean; }
+export interface CarLapSummary { carIndex: number; position: number; currentLap: number; lastLapTimeMs: number; currentLapTimeMs: number; sector1TimeMs: number; sector2TimeMs: number; sector: number; currentLapInvalid: boolean; gapToFrontMs: number; gapToLeaderMs: number; pitStatus: number; resultStatus: number; lapDistanceM: number; safetyCarDeltaMs: number; }
+export interface LiveryColour { red: number; green: number; blue: number }
+export interface Participant { carIndex: number; name: string; aiControlled: boolean; driverId: number; teamId: number; raceNumber: number; telemetryPublic: boolean; liveryColours: LiveryColour[]; }
 
 export interface PlayerCarStatus {
   pitLimiter: boolean; fuelInTankKg: number; fuelCapacityKg: number; fuelRemainingLaps: number;
@@ -95,6 +97,22 @@ export interface LapHistoryEntry { lapNumber: number; lapTimeMs: number; sector1
 export interface SessionHistoryData { carIndex: number; bestLapTimeMs: number | null; bestSectorsMs: [number | null, number | null, number | null]; laps: LapHistoryEntry[] }
 export interface TyreSet { index:number; actualCompound:number; visualCompound:number; wearPercent:number; available:boolean; recommendedSession:number; lifeSpanLaps:number; usableLifeLaps:number; lapDeltaMs:number; fitted:boolean }
 export interface TyreSetsData { carIndex:number; fittedIndex:number; sets:TyreSet[] }
+export interface LapPositionEntry { lapNumber: number; positions: number[] }
+export interface LapPositionsData { numLaps: number; lapStart: number; laps: LapPositionEntry[] }
+export interface CarSetup {
+  carIndex: number; frontWing: number; rearWing: number; onThrottleDifferentialPercent: number; offThrottleDifferentialPercent: number;
+  frontCamber: number; rearCamber: number; frontToe: number; rearToe: number; frontSuspension: number; rearSuspension: number;
+  frontAntiRollBar: number; rearAntiRollBar: number; frontRideHeight: number; rearRideHeight: number; brakePressurePercent: number;
+  brakeBiasPercent: number; engineBrakingPercent: number; tyrePressuresPsi: [number, number, number, number]; ballast: number; fuelLoadKg: number;
+}
+export interface MotionExData {
+  suspensionPosition: [number, number, number, number]; suspensionVelocity: [number, number, number, number]; suspensionAcceleration: [number, number, number, number];
+  wheelSpeed: [number, number, number, number]; wheelSlipRatio: [number, number, number, number]; wheelSlipAngle: [number, number, number, number];
+  wheelLateralForce: [number, number, number, number]; wheelLongitudinalForce: [number, number, number, number]; centreOfGravityHeightM: number;
+  localVelocity: [number, number, number]; angularVelocity: [number, number, number]; angularAcceleration: [number, number, number]; frontWheelsAngleRad: number;
+  wheelVerticalForce: [number, number, number, number]; frontAeroHeightM: number; rearAeroHeightM: number; frontRollAngleRad: number; rearRollAngleRad: number;
+  chassisYawRad: number; chassisPitchRad: number; wheelCamberRad: [number, number, number, number]; wheelCamberGainRad: [number, number, number, number];
+}
 
 export interface SessionData {
   weather: number; trackTemperatureC: number; airTemperatureC: number; totalLaps: number;
@@ -110,6 +128,9 @@ export type ParsedPacket =
   | { kind: "lapData"; header: PacketHeader; player: PlayerLapData; cars: CarLapSummary[] }
   | ({ kind: "sessionHistory"; header: PacketHeader } & SessionHistoryData)
   | ({ kind: "tyreSets"; header: PacketHeader } & TyreSetsData)
+  | ({ kind: "lapPositions"; header: PacketHeader } & LapPositionsData)
+  | { kind: "carSetups"; header: PacketHeader; player: CarSetup; cars: CarSetup[]; nextFrontWingValue: number }
+  | { kind: "motionEx"; header: PacketHeader; motionEx: MotionExData }
   | { kind: "carStatus"; header: PacketHeader; player: PlayerCarStatus; cars?: CarStatus[] }
   | { kind: "carDamage"; header: PacketHeader; player: PlayerCarDamage; cars?: CarDamage[] }
   | { kind: "carTelemetry2"; header: PacketHeader; player: PlayerCarTelemetry2; cars?: CarTelemetry2[] }

@@ -1,0 +1,194 @@
+[
+  {
+    "round": 1,
+    "file": "01-australia-albert-park.svg",
+    "circuit": "Albert Park Circuit",
+    "sourceLayoutId": "melbourne-2",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 2,
+    "file": "02-china-shanghai.svg",
+    "circuit": "Shanghai International Circuit",
+    "sourceLayoutId": "shanghai-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 3,
+    "file": "03-japan-suzuka.svg",
+    "circuit": "Suzuka Circuit",
+    "sourceLayoutId": "suzuka-2",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 4,
+    "file": "04-bahrain-sakhir.svg",
+    "circuit": "Bahrain International Circuit",
+    "sourceLayoutId": "bahrain-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 5,
+    "file": "05-saudi-arabia-jeddah.svg",
+    "circuit": "Jeddah Corniche Circuit",
+    "sourceLayoutId": "jeddah-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 6,
+    "file": "06-usa-miami.svg",
+    "circuit": "Miami International Autodrome",
+    "sourceLayoutId": "miami-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 7,
+    "file": "07-canada-montreal.svg",
+    "circuit": "Circuit Gilles-Villeneuve",
+    "sourceLayoutId": "montreal-6",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 8,
+    "file": "08-monaco-monte-carlo.svg",
+    "circuit": "Circuit de Monaco",
+    "sourceLayoutId": "monaco-6",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 9,
+    "file": "09-spain-barcelona.svg",
+    "circuit": "Circuit de Barcelona-Catalunya",
+    "sourceLayoutId": "catalunya-6",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 10,
+    "file": "10-austria-spielberg.svg",
+    "circuit": "Red Bull Ring",
+    "sourceLayoutId": "spielberg-3",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 11,
+    "file": "11-great-britain-silverstone.svg",
+    "circuit": "Silverstone Circuit",
+    "sourceLayoutId": "silverstone-8",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 12,
+    "file": "12-belgium-spa.svg",
+    "circuit": "Circuit de Spa-Francorchamps",
+    "sourceLayoutId": "spa-francorchamps-4",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 13,
+    "file": "13-hungary-hungaroring.svg",
+    "circuit": "Hungaroring",
+    "sourceLayoutId": "hungaroring-3",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 14,
+    "file": "14-netherlands-zandvoort.svg",
+    "circuit": "Circuit Zandvoort",
+    "sourceLayoutId": "zandvoort-5",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 15,
+    "file": "15-italy-monza.svg",
+    "circuit": "Autodromo Nazionale Monza",
+    "sourceLayoutId": "monza-7",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 16,
+    "file": "16-spain-madrid-madring.svg",
+    "circuit": "MADRING",
+    "sourceLayoutId": "madring-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 17,
+    "file": "17-azerbaijan-baku.svg",
+    "circuit": "Baku City Circuit",
+    "sourceLayoutId": "baku-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 18,
+    "file": "18-singapore-marina-bay.svg",
+    "circuit": "Marina Bay Street Circuit",
+    "sourceLayoutId": "marina-bay-4",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 19,
+    "file": "19-usa-austin-cota.svg",
+    "circuit": "Circuit of the Americas",
+    "sourceLayoutId": "austin-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 20,
+    "file": "20-mexico-mexico-city.svg",
+    "circuit": "Autódromo Hermanos Rodríguez",
+    "sourceLayoutId": "mexico-city-3",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 21,
+    "file": "21-brazil-interlagos.svg",
+    "circuit": "Autódromo José Carlos Pace — Interlagos",
+    "sourceLayoutId": "interlagos-2",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 22,
+    "file": "22-usa-las-vegas.svg",
+    "circuit": "Las Vegas Strip Circuit",
+    "sourceLayoutId": "las-vegas-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 23,
+    "file": "23-qatar-lusail.svg",
+    "circuit": "Lusail International Circuit",
+    "sourceLayoutId": "lusail-1",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  },
+  {
+    "round": 24,
+    "file": "24-abu-dhabi-yas-marina.svg",
+    "circuit": "Yas Marina Circuit",
+    "sourceLayoutId": "yas-marina-2",
+    "style": "white-transparent",
+    "canvas": "500x500"
+  }
+]

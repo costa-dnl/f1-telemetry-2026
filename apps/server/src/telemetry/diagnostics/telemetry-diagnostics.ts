@@ -6,6 +6,7 @@ export interface TelemetryMetrics {
   outOfOrder: number;
   lastSource: string | null;
   lastError: string | null;
+  lastUnsupported: string | null;
 }
 
 export class TelemetryDiagnostics {
@@ -17,7 +18,8 @@ export class TelemetryDiagnostics {
     unsupported: 0,
     outOfOrder: 0,
     lastSource: null,
-    lastError: null
+    lastError: null,
+    lastUnsupported: null
   };
 
   recordReceived(at: number) {

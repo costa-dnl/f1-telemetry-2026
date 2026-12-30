@@ -11,6 +11,9 @@ import { parseEvent } from "../packets/event.js";
 import { parseMotion } from "../packets/motion.js";
 import { parseParticipants } from "../packets/participants.js";
 import { parseTyreSets } from "../packets/tyre-sets.js";
+import { parseLapPositions } from "../packets/lap-positions.js";
+import { parseCarSetups } from "../packets/car-setups.js";
+import { parseMotionEx } from "../packets/motion-ex.js";
 import { MAX_CARS, PacketId, type ParsedPacket } from "../types.js";
 
 export function parsePacket(buffer: Buffer): ParsedPacket {
@@ -31,10 +34,16 @@ export function parsePacket(buffer: Buffer): ParsedPacket {
       return { kind: "lapData", header, player: parsePlayerLapData(buffer, header), cars: parseAllLapData(buffer) };
     case PacketId.Participants:
       return { kind: "participants", header, participants: parseParticipants(buffer, header) };
+    case PacketId.CarSetups:
+      return parseCarSetups(buffer, header);
     case PacketId.SessionHistory:
       return parseSessionHistory(buffer, header);
     case PacketId.TyreSets:
       return { kind: "tyreSets", header, ...parseTyreSets(buffer, header) };
+    case PacketId.LapPositions:
+      return parseLapPositions(buffer, header);
+    case PacketId.MotionEx:
+      return parseMotionEx(buffer, header);
     case PacketId.CarStatus:
       return { kind: "carStatus", header, player: parsePlayerCarStatus(buffer, header), cars: Array.from({ length: MAX_CARS }, (_, playerCarIndex) => ({ carIndex: playerCarIndex, ...parsePlayerCarStatus(buffer, { ...header, playerCarIndex }) })) };
     case PacketId.CarDamage:

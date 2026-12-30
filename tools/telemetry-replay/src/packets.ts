@@ -55,6 +55,33 @@ export function motionPacket(frame: number, sessionTime: number) {
   return b;
 }
 
+export function motionExPacket(frame: number, sessionTime: number) {
+  const b = header(Buffer.alloc(273), 13, frame, sessionTime);
+  for (let wheel = 0; wheel < 4; wheel++) {
+    b.writeFloatLE(Math.sin(sessionTime * 2 + wheel) * 0.025, HEADER_SIZE + wheel * 4);
+    b.writeFloatLE(55 + wheel, HEADER_SIZE + (12 + wheel) * 4);
+    b.writeFloatLE(3200 + wheel * 80, HEADER_SIZE + (43 + wheel) * 4);
+  }
+  b.writeFloatLE(Math.sin(sessionTime) * 0.08, HEADER_SIZE + 51 * 4);
+  b.writeFloatLE(Math.sin(sessionTime * 0.7) * 0.03, HEADER_SIZE + 52 * 4);
+  return b;
+}
+
+export function carSetupsPacket(frame: number, sessionTime: number) {
+  const b = header(Buffer.alloc(1233), 5, frame, sessionTime);
+  for (let carIndex = 0; carIndex < 24; carIndex++) {
+    const o = HEADER_SIZE + carIndex * 50;
+    b.writeUInt8(18, o); b.writeUInt8(16, o + 1); b.writeUInt8(55, o + 2); b.writeUInt8(50, o + 3);
+    b.writeFloatLE(-2.8, o + 4); b.writeFloatLE(-1.3, o + 8); b.writeFloatLE(0.05, o + 12); b.writeFloatLE(0.2, o + 16);
+    b.writeUInt8(20, o + 20); b.writeUInt8(12, o + 21); b.writeUInt8(14, o + 22); b.writeUInt8(10, o + 23);
+    b.writeUInt8(22, o + 24); b.writeUInt8(48, o + 25); b.writeUInt8(100, o + 26); b.writeUInt8(55, o + 27); b.writeUInt8(80, o + 28);
+    [21.5, 21.5, 23.0, 23.0].forEach((pressure, wheel) => b.writeFloatLE(pressure, o + 29 + wheel * 4));
+    b.writeUInt8(6, o + 45); b.writeFloatLE(Math.max(5, 35 - sessionTime * 0.03), o + 46);
+  }
+  b.writeFloatLE(20, HEADER_SIZE + 24 * 50);
+  return b;
+}
+
 export function carStatusPacket(frame: number, sessionTime: number) {
   const b = header(Buffer.alloc(1445), 7, frame, sessionTime); const o = HEADER_SIZE;
   b.writeFloatLE(Math.max(0, 52 - sessionTime * 0.035), o + 5); b.writeFloatLE(52, o + 9);
@@ -110,7 +137,7 @@ export function lapDataPacket(frame: number, sessionTime: number) {
 export function participantsPacket(frame: number, sessionTime: number) {
   const b = header(Buffer.alloc(1470), 4, frame, sessionTime); b.writeUInt8(20, HEADER_SIZE);
   const names = ["Você", "Antonelli", "Leclerc", "Norris", "Verstappen", "Russell", "Piastri", "Hamilton", "Alonso", "Sainz", "Albon", "Gasly", "Ocon", "Stroll", "Tsunoda", "Bearman", "Hülkenberg", "Lawson", "Hadjar", "Bortoleto"];
-  for (let index = 0; index < 20; index++) { const o = HEADER_SIZE + 1 + index * 60; b.writeUInt8(index ? 1 : 0, o); b.writeUInt16LE(index, o + 1); b.writeUInt16LE(index % 11, o + 5); b.writeUInt8(index + 1, o + 8); b.write(names[index], o + 10, 32, "utf8"); b.writeUInt8(1, o + 42); }
+  for (let index = 0; index < 20; index++) { const o = HEADER_SIZE + 1 + index * 60; b.writeUInt8(index ? 1 : 0, o); b.writeUInt16LE(index, o + 1); b.writeUInt16LE(index % 11, o + 5); b.writeUInt8(index + 1, o + 8); b.write(names[index], o + 10, 32, "utf8"); b.writeUInt8(1, o + 42); b.writeUInt8(1, o + 47); const hue=index*47%360,channel=(shift)=>Math.round(128+127*Math.cos((hue+shift)*Math.PI/180)); b.writeUInt8(channel(0),o+48);b.writeUInt8(channel(120),o+49);b.writeUInt8(channel(240),o+50); }
   return b;
 }
 

@@ -1,19 +1,23 @@
-import { PacketId, type ParsedPacket, type PlayerCarTelemetry, type PlayerLapData, type PlayerCarStatus, type PlayerCarDamage, type PlayerCarTelemetry2, type SessionData, type CarMotionPosition, type CarLapSummary, type Participant, type CarTelemetry, type CarStatus, type CarDamage, type CarTelemetry2, type SessionHistoryData, type TyreSetsData } from "@f1/protocol-2026";
+import { PacketId, type ParsedPacket, type PlayerCarTelemetry, type PlayerLapData, type PlayerCarStatus, type PlayerCarDamage, type PlayerCarTelemetry2, type SessionData, type CarMotionPosition, type CarLapSummary, type Participant, type CarTelemetry, type CarStatus, type CarDamage, type CarTelemetry2, type SessionHistoryData, type TyreSetsData, type CarSetup, type MotionExData } from "@f1/protocol-2026";
 import type { ConnectionMonitor } from "./connection-monitor.js";
 import type { TelemetryDiagnostics } from "../diagnostics/telemetry-diagnostics.js";
 import { DeltaCalculator } from "./delta-calculator.js";
 import { ProximityDetector, type ProximitySnapshot } from "./proximity-detector.js";
+import { RaceStrategyCalculator, type RaceStrategySnapshot } from "./race-strategy-calculator.js";
 
 interface TimedValue<T> { value: T; updatedAt: number }
 export interface DriverSnapshot {
   carIndex: number; name: string; position: number; player: boolean; telemetryPublic: boolean; dataSource: "direct" | "estimated" | "unavailable"; confidence: "high" | "medium" | "low";
   currentLap: number; lastLapTimeMs: number | null; bestLapTimeMs: number | null; currentLapTimeMs: number | null; sector: number | null;
+  deltaMs: number | null;
   sectorsMs: [number | null, number | null, number | null]; bestSectorsMs: [number | null, number | null, number | null]; laps: SessionHistoryData["laps"];
+  positionHistory: Array<{ lapNumber: number; position: number }>;
   gapToLeaderMs: number; gapToFrontMs: number; pitStatus: number; lapDistanceM: number;
   speed: number | null; gear: number | null; rpm: number | null; revLightsPercent: number | null; drs: boolean | null;
   fuelKg: number | null; fuelRemainingLaps: number | null; ersPercent: number | null; tyreCompound: number | null; tyreAgeLaps: number | null; tyreLifeRemainingLaps: number | null;
   tyres: { surfaceTemperaturesC: number[] | null; innerTemperaturesC: number[] | null; pressuresPsi: number[] | null; wearPercent: number[] | null; damagePercent: number[] | null };
   damage: { frontWingPercent: number | null; rearWingPercent: number | null; floorPercent: number | null; enginePercent: number | null; gearboxPercent: number | null; drsFault: boolean | null; ersFault: boolean | null };
+  strategy: RaceStrategySnapshot | null;
 }
 
 export interface TelemetrySnapshot {
@@ -39,13 +43,15 @@ export interface TelemetrySnapshot {
   };
   tyres: { surfaceTemperaturesC: number[] | null; innerTemperaturesC: number[] | null; pressuresPsi: number[] | null; wearPercent: number[] | null };
   damage: { frontWingPercent: number | null; rearWingPercent: number | null; floorPercent: number | null; enginePercent: number | null; gearboxPercent: number | null; drsFault: boolean | null; ersFault: boolean | null };
+  setup: CarSetup | null;
+  dynamics: MotionExData | null;
   race: { totalLaps: number | null; sessionType: number | null; trackId: number | null; trackLengthM: number | null; timeLeftS: number | null; pitSpeedLimitKph: number | null; flag: number | null; safetyCarStatus: number | null; weather: number | null; airTemperatureC: number | null; trackTemperatureC: number | null; rainForecast: { minutes: number; percentage: number } | null; lastEvent: string | null };
   map: { cars: Array<{ index: number; x: number; z: number; player: boolean }> };
-  classification: Array<{ carIndex: number; position: number; name: string; currentLap: number; gapToLeaderMs: number; gapToFrontMs: number; pitStatus: number; lapDistanceM: number; player: boolean }>;
+  classification: Array<{ carIndex: number; position: number; name: string; teamId: number | null; colour: string | null; currentLap: number; gapToLeaderMs: number; gapToFrontMs: number; pitStatus: number; lapDistanceM: number; player: boolean }>;
   drivers: DriverSnapshot[];
   nearby: { ahead: { name: string; gapMs: number } | null; behind: { name: string; gapMs: number } | null };
   proximity: ProximitySnapshot;
-  timing: { currentLapTimeMs: number | null; sector: number | null; sector1TimeMs: number | null; sector2TimeMs: number | null; sector3TimeMs: number | null; bestSectorsMs: [number | null, number | null, number | null]; deltaMs: number | null; referenceLapTimeMs: number | null; lapValid: boolean | null };
+  timing: { currentLapTimeMs: number | null; sector: number | null; sector1TimeMs: number | null; sector2TimeMs: number | null; sector3TimeMs: number | null; bestSectorsMs: [number | null, number | null, number | null]; deltaMs: number | null; safetyCarDeltaMs: number | null; referenceLapTimeMs: number | null; lapValid: boolean | null };
   report: Array<{ id: number; sessionTime: number; lap: number | null; category: "flag" | "safetyCar" | "collision" | "warning" | "penalty" | "driveThrough" | "weather" | "drs" | "disqualification"; severity: "info" | "warning" | "critical"; title: string; detail: string; involvedCars?: number[] }>;
   updatedAt: { telemetry: number | null; lap: number | null; history: number | null; status: number | null; damage: number | null; session: number | null };
 }
@@ -71,8 +77,14 @@ export class TelemetryStateStore {
   private telemetry2Cars: TimedValue<CarTelemetry2[]> | null = null;
   private histories = new Map<number, SessionHistoryData>();
   private tyreSets = new Map<number, TyreSetsData>();
+  private lapPositions = new Map<number, number[]>();
+  private setup: TimedValue<CarSetup> | null = null;
+  private motionEx: TimedValue<MotionExData> | null = null;
   private readonly delta = new DeltaCalculator();
+  private readonly driverDeltas = new Map<number, DeltaCalculator>();
+  private readonly driverDeltaValues = new Map<number, number | null>();
   private readonly proximity = new ProximityDetector();
+  private readonly strategies = new Map<number, RaceStrategyCalculator>();
   private currentDeltaMs: number | null = null;
   private bestSectorsMs: [number | null, number | null, number | null] = [null, null, null];
   private report: TelemetrySnapshot["report"] = [];
@@ -93,7 +105,8 @@ export class TelemetryStateStore {
   apply(packet: ParsedPacket, receivedAt = this.now()): boolean {
     if (this.sessionUid !== packet.header.sessionUid) this.resetForSession(packet.header.sessionUid);
     const previousFrame = this.frames.get(packet.header.packetId);
-    const isLate = previousFrame !== undefined && (packet.header.packetId === PacketId.Event
+    const acceptsSameFrame = packet.header.packetId === PacketId.Event || packet.header.packetId === PacketId.LapPositions;
+    const isLate = previousFrame !== undefined && (acceptsSameFrame
       ? packet.header.overallFrameIdentifier < previousFrame
       : packet.header.overallFrameIdentifier <= previousFrame);
     if (isLate) {
@@ -113,6 +126,13 @@ export class TelemetryStateStore {
         if (previousLap.sector1TimeMs > 0 && previousLap.sector2TimeMs > 0) this.updateBestSector(2, sector3);
       }
       this.currentDeltaMs = this.delta.update(packet.player);
+      for (const car of packet.cars) {
+        let calculator = this.driverDeltas.get(car.carIndex);
+        if (!calculator) { calculator = new DeltaCalculator(); this.driverDeltas.set(car.carIndex, calculator); }
+        this.driverDeltaValues.set(car.carIndex, calculator.update(car));
+        this.strategyFor(car.carIndex).updateLap(car);
+      }
+      if (!packet.cars.some((car) => car.carIndex === packet.header.playerCarIndex)) this.strategyFor(packet.header.playerCarIndex).updateLap(packet.player);
       this.lap = { value: packet.player, updatedAt: receivedAt }; this.lapCars = { value: packet.cars, updatedAt: receivedAt };
       for (const car of packet.cars) if (car.resultStatus === 5 && !this.disqualifiedCars.has(car.carIndex)) {
         this.disqualifiedCars.add(car.carIndex);
@@ -124,8 +144,13 @@ export class TelemetryStateStore {
       if (this.lastFiaFlag !== null && packet.player.fiaFlag !== this.lastFiaFlag) this.recordFlag(packet.player.fiaFlag, packet.header.sessionTime);
       else if (this.lastFiaFlag === null && packet.player.fiaFlag > 0) this.recordFlag(packet.player.fiaFlag, packet.header.sessionTime);
       this.lastFiaFlag = packet.player.fiaFlag; this.carStatus = { value: packet.player, updatedAt: receivedAt }; if (packet.cars) this.statusCars = { value: packet.cars, updatedAt: receivedAt };
+      for (const car of packet.cars ?? []) this.strategyFor(car.carIndex).updateStatus(car.fuelInTankKg, car.tyreAgeLaps);
+      this.strategyFor(packet.header.playerCarIndex).updateStatus(packet.player.fuelInTankKg, packet.player.tyreAgeLaps);
     }
-    if (packet.kind === "carDamage") { this.carDamage = { value: packet.player, updatedAt: receivedAt }; if (packet.cars) this.damageCars = { value: packet.cars, updatedAt: receivedAt }; }
+    if (packet.kind === "carDamage") { this.carDamage = { value: packet.player, updatedAt: receivedAt }; if (packet.cars) this.damageCars = { value: packet.cars, updatedAt: receivedAt };
+      for (const car of packet.cars ?? []) this.strategyFor(car.carIndex).updateWear(car.tyreWear);
+      this.strategyFor(packet.header.playerCarIndex).updateWear(packet.player.tyreWear);
+    }
     if (packet.kind === "carTelemetry2") { this.telemetry2 = { value: packet.player, updatedAt: receivedAt }; if (packet.cars) this.telemetry2Cars = { value: packet.cars, updatedAt: receivedAt }; }
     if (packet.kind === "session") {
       if (this.lastSafetyCarStatus !== null && packet.session.safetyCarStatus !== this.lastSafetyCarStatus) this.recordSafetyCar(packet.session.safetyCarStatus, packet.header.sessionTime);
@@ -148,6 +173,9 @@ export class TelemetryStateStore {
     }
     if (packet.kind === "sessionHistory") this.histories.set(packet.carIndex, { carIndex: packet.carIndex, bestLapTimeMs: packet.bestLapTimeMs, bestSectorsMs: packet.bestSectorsMs, laps: packet.laps });
     if (packet.kind === "tyreSets") this.tyreSets.set(packet.carIndex, { carIndex: packet.carIndex, fittedIndex: packet.fittedIndex, sets: packet.sets });
+    if (packet.kind === "lapPositions") for (const lapPosition of packet.laps) this.lapPositions.set(lapPosition.lapNumber, lapPosition.positions);
+    if (packet.kind === "carSetups") this.setup = { value: packet.player, updatedAt: receivedAt };
+    if (packet.kind === "motionEx") this.motionEx = { value: packet.motionEx, updatedAt: receivedAt };
     this.connection.markValidPacket(receivedAt);
     this.diagnostics.metrics.accepted++;
     return true;
@@ -161,9 +189,10 @@ export class TelemetryStateStore {
     const telemetry2 = connected ? this.telemetry2?.value : undefined;
     const session = connected ? this.session?.value : undefined;
     const rain = session?.forecast.find((sample) => sample.weather >= 3 || sample.rainPercentage > 0);
-    const participantNames = new Map((this.participants?.value ?? []).map((participant) => [participant.carIndex, participant.name]));
+    const participantsByCar = new Map((this.participants?.value ?? []).map((participant) => [participant.carIndex, participant]));
     const classification = connected ? (this.lapCars?.value ?? []).filter((entry) => entry.position > 0).sort((a, b) => a.position - b.position).map((entry) => ({
-      carIndex: entry.carIndex, position: entry.position, name: participantNames.get(entry.carIndex) ?? `Carro ${entry.carIndex + 1}`,
+      carIndex: entry.carIndex, position: entry.position, name: participantsByCar.get(entry.carIndex)?.name ?? `Carro ${entry.carIndex + 1}`,
+      teamId: participantsByCar.get(entry.carIndex)?.teamId ?? null, colour: this.participantColour(participantsByCar.get(entry.carIndex)),
       currentLap: entry.currentLap, gapToLeaderMs: entry.gapToLeaderMs, gapToFrontMs: entry.gapToFrontMs, pitStatus: entry.pitStatus, lapDistanceM: entry.lapDistanceM, player: entry.carIndex === this.playerCarIndex
     })) : [];
     const playerEntry = classification.find((entry) => entry.player);
@@ -173,12 +202,19 @@ export class TelemetryStateStore {
       const participant = this.participants?.value.find((item) => item.carIndex === entry.carIndex), direct = entry.player || participant?.telemetryPublic === true;
       const lap = this.lapCars?.value.find((item) => item.carIndex === entry.carIndex), telemetryCar = this.telemetryCars?.value.find((item) => item.carIndex === entry.carIndex);
       const statusCar = this.statusCars?.value.find((item) => item.carIndex === entry.carIndex), damageCar = this.damageCars?.value.find((item) => item.carIndex === entry.carIndex);
-      const history = this.histories.get(entry.carIndex), fittedTyre = this.tyreSets.get(entry.carIndex)?.sets.find((set) => set.fitted), sector3 = lap && lap.sector === 2 ? Math.max(0, lap.currentLapTimeMs - lap.sector1TimeMs - lap.sector2TimeMs) : null;
+      const history = this.histories.get(entry.carIndex), fittedTyre = this.tyreSets.get(entry.carIndex)?.sets.find((set) => set.fitted);
+      const sector1 = !lap ? null : lap.sector === 0 ? lap.currentLapTimeMs || null : lap.sector1TimeMs || null;
+      const sector2 = !lap || lap.sector === 0 ? null : lap.sector === 1
+        ? Math.max(0, lap.currentLapTimeMs - lap.sector1TimeMs) || null
+        : lap.sector2TimeMs || null;
+      const sector3 = lap?.sector === 2 ? Math.max(0, lap.currentLapTimeMs - lap.sector1TimeMs - lap.sector2TimeMs) || null : null;
       return { carIndex: entry.carIndex, name: entry.name, position: entry.position, player: entry.player, telemetryPublic: direct,
         dataSource: direct ? "direct" : statusCar ? "estimated" : "unavailable", confidence: direct ? "high" : statusCar ? "medium" : "low",
         currentLap: entry.currentLap, lastLapTimeMs: lap?.lastLapTimeMs || null, bestLapTimeMs: history?.bestLapTimeMs ?? null,
-        currentLapTimeMs: lap?.currentLapTimeMs ?? null, sector: lap?.sector ?? null, sectorsMs: [lap?.sector1TimeMs || null, lap?.sector2TimeMs || null, sector3],
-        bestSectorsMs: history?.bestSectorsMs ?? [null, null, null], laps: history?.laps ?? [], gapToLeaderMs: entry.gapToLeaderMs, gapToFrontMs: entry.gapToFrontMs,
+        currentLapTimeMs: lap?.currentLapTimeMs ?? null, sector: lap?.sector ?? null, deltaMs: this.driverDeltaValues.get(entry.carIndex) ?? null, sectorsMs: [sector1, sector2, sector3],
+        bestSectorsMs: history?.bestSectorsMs ?? [null, null, null], laps: history?.laps ?? [],
+        positionHistory: [...this.lapPositions.entries()].sort(([a], [b]) => a - b).flatMap(([lapNumber, positions]) => positions[entry.carIndex] > 0 ? [{ lapNumber, position: positions[entry.carIndex] }] : []),
+        gapToLeaderMs: entry.gapToLeaderMs, gapToFrontMs: entry.gapToFrontMs,
         pitStatus: entry.pitStatus, lapDistanceM: entry.lapDistanceM, speed: direct ? telemetryCar?.speed ?? null : null, gear: direct ? telemetryCar?.gear ?? null : null,
         rpm: direct ? telemetryCar?.engineRpm ?? null : null, revLightsPercent: direct ? telemetryCar?.revLightsPercent ?? null : null, drs: direct ? telemetryCar?.drs ?? null : null,
         fuelKg: direct ? statusCar?.fuelInTankKg ?? null : null, fuelRemainingLaps: direct ? statusCar?.fuelRemainingLaps ?? null : null,
@@ -190,7 +226,8 @@ export class TelemetryStateStore {
         damage: { frontWingPercent: direct && damageCar ? Math.max(damageCar.frontLeftWingDamage, damageCar.frontRightWingDamage) : null,
           rearWingPercent: direct ? damageCar?.rearWingDamage ?? null : null, floorPercent: direct ? damageCar?.floorDamage ?? null : null,
           enginePercent: direct ? damageCar?.engineDamage ?? null : null, gearboxPercent: direct ? damageCar?.gearboxDamage ?? null : null,
-          drsFault: direct ? damageCar?.drsFault ?? null : null, ersFault: direct ? damageCar?.ersFault ?? null : null } };
+          drsFault: direct ? damageCar?.drsFault ?? null : null, ersFault: direct ? damageCar?.ersFault ?? null : null },
+        strategy: direct ? this.strategies.get(entry.carIndex)?.snapshot(session?.totalLaps ?? null, entry.currentLap, rain?.rainPercentage ?? null) ?? null : null };
     });
     return {
       type: "telemetrySnapshot",
@@ -219,6 +256,8 @@ export class TelemetryStateStore {
       damage: { frontWingPercent: damage ? Math.max(damage.frontLeftWingDamage, damage.frontRightWingDamage) : null,
         rearWingPercent: damage?.rearWingDamage ?? null, floorPercent: damage?.floorDamage ?? null, enginePercent: damage?.engineDamage ?? null,
         gearboxPercent: damage?.gearboxDamage ?? null, drsFault: damage?.drsFault ?? null, ersFault: damage?.ersFault ?? null },
+      setup: connected ? this.setup?.value ?? null : null,
+      dynamics: connected ? this.motionEx?.value ?? null : null,
       race: { totalLaps: session?.totalLaps ?? null, sessionType: session?.sessionType ?? null, trackId: session?.trackId ?? null, trackLengthM: session?.trackLengthM ?? null,
         timeLeftS: session?.sessionTimeLeftS ?? null, pitSpeedLimitKph: session?.pitSpeedLimitKph ?? null, flag: status?.fiaFlag ?? null,
         safetyCarStatus: session?.safetyCarStatus ?? null, weather: session?.weather ?? null, airTemperatureC: session?.airTemperatureC ?? null,
@@ -230,11 +269,15 @@ export class TelemetryStateStore {
       drivers,
       nearby: { ahead: ahead ? { name: ahead.name, gapMs: playerEntry?.gapToFrontMs ?? 0 } : null,
         behind: behind ? { name: behind.name, gapMs: behind.gapToFrontMs } : null },
-      proximity: connected ? this.proximity.snapshot(at) : { valid: false, left: "clear", right: "clear", rapidApproach: null, updatedAt: null },
+      proximity: connected ? this.proximity.snapshot(at) : { valid: false, left: "clear", right: "clear", rapidApproach: null, contacts: [], updatedAt: null },
       timing: { currentLapTimeMs: connected ? this.lap?.value.currentLapTimeMs ?? null : null, sector: connected ? this.lap?.value.sector ?? null : null,
-        sector1TimeMs: connected ? this.lap?.value.sector1TimeMs || null : null, sector2TimeMs: connected ? this.lap?.value.sector2TimeMs || null : null,
+        sector1TimeMs: connected && this.lap ? (this.lap.value.sector === 0 ? this.lap.value.currentLapTimeMs || null : this.lap.value.sector1TimeMs || null) : null,
+        sector2TimeMs: connected && this.lap && this.lap.value.sector > 0 ? (this.lap.value.sector === 1
+          ? Math.max(0, this.lap.value.currentLapTimeMs - this.lap.value.sector1TimeMs) || null
+          : this.lap.value.sector2TimeMs || null) : null,
         sector3TimeMs: connected && this.lap?.value.sector === 2 ? Math.max(0, this.lap.value.currentLapTimeMs - this.lap.value.sector1TimeMs - this.lap.value.sector2TimeMs) : null,
         bestSectorsMs: connected ? this.bestSectorsMs : [null, null, null], deltaMs: connected ? this.currentDeltaMs : null,
+        safetyCarDeltaMs: connected ? this.lap?.value.safetyCarDeltaMs ?? null : null,
         referenceLapTimeMs: connected ? this.delta.referenceLapTimeMs() : null, lapValid: connected ? !(this.lap?.value.currentLapInvalid ?? true) : null },
       report: [...this.report].reverse(),
       updatedAt: {
@@ -263,8 +306,11 @@ export class TelemetryStateStore {
     this.motion = null;
     this.lapCars = null;
     this.participants = null;
-    this.telemetryCars = null; this.statusCars = null; this.damageCars = null; this.telemetry2Cars = null; this.histories.clear(); this.tyreSets.clear();
+    this.telemetryCars = null; this.statusCars = null; this.damageCars = null; this.telemetry2Cars = null; this.histories.clear(); this.tyreSets.clear(); this.lapPositions.clear(); this.setup = null; this.motionEx = null;
     this.currentDeltaMs = null;
+    this.driverDeltas.clear();
+    this.driverDeltaValues.clear();
+    this.strategies.clear();
     this.bestSectorsMs = [null, null, null];
     this.delta.reset();
     this.proximity.reset();
@@ -280,6 +326,12 @@ export class TelemetryStateStore {
     if (value <= 0) return;
     const previous = this.bestSectorsMs[index];
     if (previous === null || value < previous) this.bestSectorsMs[index] = value;
+  }
+
+  private strategyFor(carIndex: number) {
+    let strategy = this.strategies.get(carIndex);
+    if (!strategy) { strategy = new RaceStrategyCalculator(); this.strategies.set(carIndex, strategy); }
+    return strategy;
   }
 
   private addReport(entry: Omit<TelemetrySnapshot["report"][number], "id" | "lap">) {
@@ -319,5 +371,10 @@ export class TelemetryStateStore {
 
   private driverName(index: number) {
     return this.participants?.value.find((participant) => participant.carIndex === index)?.name ?? `Carro ${index + 1}`;
+  }
+
+  private participantColour(participant?: Participant) {
+    const colour = participant?.liveryColours.find(({ red, green, blue }) => red + green + blue >= 45);
+    return colour ? `#${[colour.red, colour.green, colour.blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}` : null;
   }
 }

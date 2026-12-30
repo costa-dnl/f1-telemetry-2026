@@ -20,6 +20,8 @@ export class TelemetryIngestor {
         try {
           parseHeader(buffer);
           metrics.unsupported++;
+          metrics.lastUnsupported = error.message;
+          return;
         } catch {
           metrics.invalid++;
         }

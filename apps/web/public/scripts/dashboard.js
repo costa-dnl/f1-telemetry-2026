@@ -11,6 +11,7 @@ const fields = {
   temperatures: document.querySelector("#temperatures"), forecast: document.querySelector("#forecast"), flag: document.querySelector("#flag"), safetyCar: document.querySelector("#safety-car"),
   minimap: document.querySelector("#minimap"), knownTrack: document.querySelector("#known-track"), mapHint: document.querySelector("#map-hint"),
   driverMinimap: document.querySelector("#driver-minimap"), driverKnownTrack: document.querySelector("#driver-known-track"),
+  mobileMinimap: document.querySelector("#mobile-minimap"), mobileKnownTrack: document.querySelector("#mobile-known-track"),
   speedUnit: document.querySelector("#speed-unit"), speedLabel: document.querySelector(".speed-card small"),
   wheelGrid: document.querySelector("#wheel-grid"), damageGrid: document.querySelector("#damage-grid"), diagnosticGrid: document.querySelector("#diagnostic-grid"),
   classificationRows: document.querySelector("#classification-rows"), reportSummary: document.querySelector("#report-summary"), raceReport: document.querySelector("#race-report")
@@ -31,22 +32,51 @@ let selectedCarIndex = localStorage.getItem("selectedCarIndex") === null ? -1 : 
 let mapMode = localStorage.getItem("driverMapMode") || "whole";
 let voiceEnabled = localStorage.getItem("engineerVoiceEnabled") === "true";
 let voiceVolume = Number(localStorage.getItem("engineerVoiceVolume") ?? 0.85);
-let preferVoiceFiles = localStorage.getItem("engineerPreferFiles") !== "false";
-let engineerSession = null, lastEngineerReportId = null, lastEngineerState = "", engineerSpeaking = false;
-const engineerQueue = [], engineerHistory = [], engineerCooldowns = new Map();
+let preferVoiceFiles = localStorage.getItem("engineerPreferFiles") === "true";
+const engineerClientId = localStorage.getItem("engineerClientId") || 256 + Math.floor(Math.random() * 1000000);
+localStorage.setItem("engineerClientId", engineerClientId);
+let engineerSocket = null, engineerState = null, engineerSpeaking = false, engineerCurrentId = null, engineerSessionUid = null;
+const engineerLocalDone = new Set();
 const voiceFileKeys = { flag:"flag", safetyCar:"safety-car", collision:"collision", warning:"warning", penalty:"penalty", driveThrough:"drive-through", weather:"weather", drs:"drs", disqualification:"disqualification", blue:"blue-flag", yellow:"yellow-flag", red:"red-flag", fuel:"low-fuel", left:"car-left", right:"car-right", both:"three-wide", clear:"clear" };
-const trackNames = { 0:"Melbourne",3:"Bahrain",4:"Barcelona",5:"Mônaco",6:"Montreal",7:"Silverstone",9:"Hungaroring",10:"Spa",11:"Monza",12:"Singapura",13:"Suzuka",14:"Abu Dhabi",15:"Austin",16:"Interlagos",17:"Áustria",18:"Sóchi",19:"México",20:"Baku",26:"Zandvoort",27:"Ímola",29:"Miami",30:"Las Vegas",31:"Losail",32:"Jeddah" };
+const trackNames = { 0:"Melbourne",2:"Shanghai",3:"Bahrain",4:"Barcelona",5:"Mônaco",6:"Montreal",7:"Silverstone",9:"Hungaroring",10:"Spa-Francorchamps",11:"Monza",12:"Singapura",13:"Suzuka",14:"Abu Dhabi",15:"Austin",16:"Interlagos",17:"Áustria",18:"Sóchi",19:"México",20:"Baku",26:"Zandvoort",27:"Ímola",29:"Miami",30:"Las Vegas",31:"Losail",32:"Jeddah" };
 const navigation = { global: [["overview","Visão geral"],["timing","Tempos"],["tyres","Pneus"],["classification","Classificação"],["report","Relatório"],["diagnostics","Diagnóstico"],["settings","Configurações"]], driver: [["hud","Piloto"],["timing","Tempos"],["tyres","Pneus"],["strategy","Estratégia"],["classification","Classificação"],["report","Relatório"],["damage","Danos"],["engineer","Engenheiro"]] };
 const trackPoints = [];
 let learnedSessionUid = null;
-const trackCatalog = { 16: { name: "Interlagos", url: "/tracks/interlagos.svg", offset: 0, reverse: false } };
+const trackCatalog = {
+  0:{name:"Melbourne",url:"/tracks/melbourne.svg"},2:{name:"Shanghai",url:"/tracks/shanghai.svg"},3:{name:"Bahrain",url:"/tracks/bahrain.svg"},
+  4:{name:"Barcelona",url:"/tracks/barcelona.svg"},5:{name:"Mônaco",url:"/tracks/monaco.svg"},6:{name:"Montreal",url:"/tracks/montreal.svg"},
+  7:{name:"Silverstone",url:"/tracks/silverstone.svg",offset:0.93,reverse:false},9:{name:"Hungaroring",url:"/tracks/hungaroring.svg"},10:{name:"Spa-Francorchamps",url:"/tracks/spa.svg"},
+  11:{name:"Monza",url:"/tracks/monza.svg"},12:{name:"Singapura",url:"/tracks/singapore.svg"},13:{name:"Suzuka",url:"/tracks/suzuka.svg"},
+  14:{name:"Abu Dhabi",url:"/tracks/abu-dhabi.svg"},15:{name:"Austin",url:"/tracks/austin.svg"},16:{name:"Interlagos",url:"/tracks/interlagos.svg"},
+  17:{name:"Áustria",url:"/tracks/austria.svg"},19:{name:"México",url:"/tracks/mexico.svg"},20:{name:"Baku",url:"/tracks/baku.svg"},
+  26:{name:"Zandvoort",url:"/tracks/zandvoort.svg"},29:{name:"Miami",url:"/tracks/miami.svg"},30:{name:"Las Vegas",url:"/tracks/las-vegas.svg"},
+  31:{name:"Losail",url:"/tracks/losail.svg"},32:{name:"Jeddah",url:"/tracks/jeddah.svg"}
+};
+for (const track of Object.values(trackCatalog)) { track.offset ??= 0; track.reverse ??= false; }
 let loadedTrackId = null;
 let knownTrackPath = null;
 let trackLoadPromise = null;
+const timingRowsState = new Map();
+let timingRowsSession = null;
+let mobilePage = "race";
+let mobileSessionUid = null;
+let mobilePreviousFlag = null;
+let mobilePreviousSafetyCar = null;
+let mobilePreviousDamage = null;
+let mobileEventTimer = null;
+let mobileDamageTimer = null;
+let mobileDamageNotice = null;
+let mobileEventActive = false;
+let mobileLastSlowDownAt = 0;
+const mobileEventQueue = [];
 const wheels = ["Traseiro esquerdo", "Traseiro direito", "Dianteiro esquerdo", "Dianteiro direito"];
-for (const id of ["#driver-shift-lights", "#global-shift-lights"]) document.querySelector(id)?.replaceChildren(...Array.from({ length: 15 }, (_, index) => { const light = document.createElement("i"); light.className = `shift-light ${index < 5 ? "green" : index < 10 ? "red" : "blue"}`; return light; }));
+for (const id of ["#driver-shift-lights", "#global-shift-lights", "#mobile-shift-lights"]) document.querySelector(id)?.replaceChildren(...Array.from({ length: 15 }, (_, index) => { const light = document.createElement("i"); light.className = `shift-light ${index < 5 ? "green" : index < 10 ? "red" : "blue"}`; return light; }));
 
 function setText(field, value) { const element = document.querySelector(`[data-field="${field}"]`); if (element) element.textContent = value; }
+function escapeHtml(value) { return String(value??"").replace(/[&<>"']/g,(character)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"})[character]); }
+function safeColour(value) { return /^#[0-9a-f]{6}$/i.test(value??"")?value:"#7c8490"; }
+const teamColours = ["#27f4d2","#e80020","#3671c6","#64c4ff","#229971","#ff87bc","#6692ff","#b6babd","#ff8000","#52e252","#9c7cff","#f4b942"];
+function carColour(car) { return car.colour || teamColours[Math.abs(car.teamId ?? car.carIndex ?? car.index ?? 0) % teamColours.length]; }
 
 function route() {
   const legacy = { general:"global/overview", driver:"driver/hud", timing:"driver/timing", tyres:"driver/tyres", strategy:"driver/strategy", classification:"global/classification", report:"global/report", damage:"driver/damage", engineer:"driver/engineer" };
@@ -90,7 +120,7 @@ async function captureAction(action) {
 async function refreshDiagnostics() {
   try {
     const data = await fetch("/api/diagnostics").then((response) => response.json());
-    fields.diagnosticGrid.innerHTML = Object.entries({ "Pacotes/s": data.packetsPerSecond, "Recebidos": data.received, "Aplicados ao painel": data.accepted, "Inválidos": data.invalid, "Ignorados (sem parser)": data.unsupported, "Fora de ordem no painel": data.outOfOrder, "Origem": data.lastSource ?? "—" })
+    fields.diagnosticGrid.innerHTML = Object.entries({ "Pacotes/s": data.packetsPerSecond, "Recebidos e graváveis": data.received, "Aplicados ao painel": data.accepted, "Válidos aguardando parser": data.unsupported, "Inválidos": data.invalid, "Fora de ordem no painel": data.outOfOrder, "Último tipo futuro": data.lastUnsupported ?? "—", "Último erro real": data.lastError ?? "Nenhum", "Origem": data.lastSource ?? "—" })
       .map(([label, value]) => `<article><span>${label}</span><strong>${value}</strong></article>`).join("");
   } catch { fields.diagnosticGrid.innerHTML = '<div class="empty-state">Não foi possível consultar o diagnóstico.</div>'; }
 }
@@ -118,7 +148,7 @@ function renderMap(cars, canvas = fields.minimap, learnTrack = true) {
     context.strokeStyle = "#39404a"; context.lineWidth = 7; context.lineCap = "round"; context.lineJoin = "round"; context.stroke();
     context.strokeStyle = "#ffb000"; context.lineWidth = 2; context.stroke();
   }
-  for (const car of cars) { const p = project(car); context.beginPath(); context.arc(p.x, p.y, car.player ? 7 : 4, 0, Math.PI * 2); context.fillStyle = car.player ? "#ffb000" : "#f3f4f6"; context.fill(); if (car.player) { context.strokeStyle = "#fff0b8"; context.lineWidth = 2; context.stroke(); } }
+  for (const car of cars) { const p = project(car); context.beginPath(); context.arc(p.x, p.y, car.player ? 9 : 6, 0, Math.PI * 2); context.fillStyle = car.player ? "#ffb000" : carColour(car); context.fill(); if (car.player) { context.strokeStyle = "#fff0b8"; context.lineWidth = 2; context.stroke(); } }
 }
 
 async function ensureKnownTrack(trackId) {
@@ -132,6 +162,7 @@ async function ensureKnownTrack(trackId) {
     const sourceSvg = source.documentElement, sourcePath = source.querySelector("path"); if (!sourcePath) return false;
     fields.knownTrack.setAttribute("viewBox", sourceSvg.getAttribute("viewBox") || "0 0 500 500");
     const base = sourcePath.cloneNode(true), trace = sourcePath.cloneNode(true);
+    for (const path of [base, trace]) { path.removeAttribute("style"); path.setAttribute("fill", "none"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round"); }
     base.setAttribute("stroke", "#343b45"); base.setAttribute("stroke-width", "16"); trace.setAttribute("stroke", "#ffb000"); trace.setAttribute("stroke-width", "4");
     fields.knownTrack.append(base, trace); knownTrackPath = trace; fields.mapHint.textContent = `Mapa conhecido · ${track.name}`; return true;
   } catch { return false; } })();
@@ -147,7 +178,7 @@ function renderKnownPositions(snapshot) {
     let progress = (car.lapDistanceM / snapshot.race.trackLengthM + config.offset) % 1; if (config.reverse) progress = 1 - progress;
     let point = knownTrackPath.getPointAtLength(progress * length); if (transform) point = new DOMPoint(point.x, point.y).matrixTransform(transform);
     const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle"); circle.setAttribute("cx", String(point.x)); circle.setAttribute("cy", String(point.y));
-    const selected = car.carIndex === selectedCarIndex; circle.setAttribute("r", selected ? "7" : "4"); circle.setAttribute("class", selected ? "map-player" : "map-rival"); fields.knownTrack.append(circle);
+    const selected = car.carIndex === selectedCarIndex; circle.dataset.carIndex = String(car.carIndex); circle.dataset.player = String(Boolean(car.player)); circle.setAttribute("r", selected ? "9" : "6"); circle.setAttribute("class", selected ? "map-player" : "map-rival"); if (!selected) circle.style.fill = carColour(car); fields.knownTrack.append(circle);
   }
 }
 
@@ -158,18 +189,30 @@ function syncDriverKnownMap() {
   fields.driverKnownTrack.replaceChildren(...[...fields.knownTrack.children].map((child) => child.cloneNode(true)));
   fields.driverKnownTrack.removeAttribute("hidden"); fields.driverMinimap.hidden = true;
   applyDriverMapMode();
+  syncMobileKnownMap();
+}
+
+function syncMobileKnownMap() {
+  if (!knownTrackPath || !fields.mobileKnownTrack) return;
+  fields.mobileKnownTrack.setAttribute("viewBox", fields.knownTrack.getAttribute("viewBox") || "0 0 500 500");
+  fields.mobileKnownTrack.replaceChildren(...[...fields.knownTrack.children].map((child) => child.cloneNode(true)));
+  for (const marker of fields.mobileKnownTrack.querySelectorAll("circle")) {
+    const player = marker.dataset.player === "true";
+    marker.setAttribute("r", player ? "10" : "6"); marker.setAttribute("class", player ? "map-player" : "map-rival");
+  }
+  fields.mobileKnownTrack.removeAttribute("hidden"); fields.mobileMinimap.hidden = true;
 }
 
 function applyDriverMapMode() { const svg=fields.driverKnownTrack,canvas=fields.driverMinimap;if(mapMode==="follow"){const marker=svg.querySelector(".map-player");if(marker){const x=Number(marker.getAttribute("cx")),y=Number(marker.getAttribute("cy"));svg.setAttribute("viewBox",`${x-75} ${y-75} 150 150`);}canvas.style.transform="scale(1.8)";}else{if(svg.dataset.fullViewBox)svg.setAttribute("viewBox",svg.dataset.fullViewBox);canvas.style.transform="none";} }
 
 function renderTrackMap(snapshot) {
   if (snapshot.session.uid !== learnedSessionUid) { trackPoints.length = 0; learnedSessionUid = snapshot.session.uid; }
-  const known = trackCatalog[snapshot.race.trackId];
+  const known = trackCatalog[snapshot.race.trackId], colours = new Map((snapshot.classification ?? []).map((car) => [car.carIndex, car]));
   if (known) {
     fields.minimap.hidden = true; fields.knownTrack.removeAttribute("hidden"); fields.mapHint.hidden = false;
-    ensureKnownTrack(snapshot.race.trackId).then((loaded) => { if (currentSnapshot?.race.trackId !== snapshot.race.trackId) return; if (loaded) { renderKnownPositions(snapshot); syncDriverKnownMap(); } else { fields.knownTrack.setAttribute("hidden", ""); fields.driverKnownTrack.setAttribute("hidden", ""); fields.minimap.hidden = false; fields.driverMinimap.hidden = false; renderMap(snapshot.map?.cars ?? []); renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,player:car.index===selectedCarIndex})), fields.driverMinimap, false); applyDriverMapMode(); } });
+    ensureKnownTrack(snapshot.race.trackId).then((loaded) => { if (currentSnapshot?.race.trackId !== snapshot.race.trackId) return; if (loaded) { renderKnownPositions(snapshot); syncDriverKnownMap(); } else { fields.knownTrack.setAttribute("hidden", ""); fields.driverKnownTrack.setAttribute("hidden", ""); fields.minimap.hidden = false; fields.driverMinimap.hidden = false; renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,...colours.get(car.index)}))); renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,...colours.get(car.index),player:car.index===selectedCarIndex})), fields.driverMinimap, false); applyDriverMapMode(); } });
   } else {
-    fields.knownTrack.setAttribute("hidden", ""); fields.driverKnownTrack.setAttribute("hidden", ""); fields.minimap.hidden = false; fields.driverMinimap.hidden = false; fields.mapHint.textContent = "Traçado aprendido pela telemetria"; renderMap(snapshot.map?.cars ?? []); renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,player:car.index===selectedCarIndex})), fields.driverMinimap, false); applyDriverMapMode();
+    fields.knownTrack.setAttribute("hidden", ""); fields.driverKnownTrack.setAttribute("hidden", ""); fields.minimap.hidden = false; fields.driverMinimap.hidden = false; fields.mapHint.textContent = "Traçado aprendido pela telemetria"; renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,...colours.get(car.index)}))); renderMap((snapshot.map?.cars ?? []).map((car)=>({...car,...colours.get(car.index),player:car.index===selectedCarIndex})), fields.driverMinimap, false); applyDriverMapMode();
   }
 }
 
@@ -219,7 +262,7 @@ function render(snapshot) {
   renderTrackMap(snapshot);
   renderSpecialized(snapshot);
   renderModeViews(snapshot);
-  processEngineer(snapshot);
+  renderMobileCockpit(snapshot);
 }
 
 function updateVoiceUi() {
@@ -234,71 +277,154 @@ function loadVoices() {
   select.innerHTML = '<option value="">Automática em português</option>' + voices.map((voice) => `<option value="${voice.voiceURI}">${voice.name} · ${voice.lang}</option>`).join(""); select.value = saved;
 }
 
-function enqueueEngineer(message) {
-  const now = Date.now(), cooldown = message.cooldownMs ?? 15000, previous = engineerCooldowns.get(message.key) ?? 0;
-  if (!message.force && now - previous < cooldown) return;
-  engineerCooldowns.set(message.key, now); engineerQueue.push({ priority: 1, ...message, createdAt: now }); engineerQueue.sort((a,b)=>b.priority-a.priority || a.createdAt-b.createdAt);
-  if (engineerQueue.length > 8) engineerQueue.length = 8;
-  engineerHistory.unshift({ ...message, createdAt: now }); if (engineerHistory.length > 30) engineerHistory.length = 30; renderEngineerHistory();
-  if (message.priority >= 3 && engineerSpeaking) { window.speechSynthesis?.cancel(); engineerSpeaking = false; }
-  playEngineerQueue();
-}
-
 function speakFallback(message, done) {
-  if (!("speechSynthesis" in window)) { done(); return; }
-  const utterance = new SpeechSynthesisUtterance(message.text); const selectedVoice = document.querySelector("#voice-select")?.value;
+  if (!("speechSynthesis" in window)) { done(false); return; }
+  const utterance = new SpeechSynthesisUtterance(message.spokenText); const selectedVoice = document.querySelector("#voice-select")?.value;
   utterance.lang = "pt-BR"; utterance.volume = voiceVolume; utterance.rate = 1.05;
   utterance.voice = speechSynthesis.getVoices().find((voice)=>voice.voiceURI===selectedVoice) ?? speechSynthesis.getVoices().find((voice)=>voice.lang.toLowerCase().startsWith("pt")) ?? null;
-  utterance.onend = done; utterance.onerror = done; speechSynthesis.speak(utterance);
+  utterance.onend = ()=>done(true); utterance.onerror = ()=>done(false); speechSynthesis.speak(utterance);
 }
 
 function playEngineerQueue() {
-  if (!voiceEnabled || engineerSpeaking || !engineerQueue.length) return;
-  const message = engineerQueue.shift(); engineerSpeaking = true; setText("engineer-current", message.text);
-  const done = () => { engineerSpeaking = false; setTimeout(playEngineerQueue, 120); };
-  const fileKey = voiceFileKeys[message.audioKey || message.key];
+  if (!voiceEnabled || engineerSpeaking || !engineerState?.pending?.length) return;
+  const message = engineerState.pending.find((item)=>!engineerLocalDone.has(item.id)); if (!message) return;
+  engineerSpeaking = true; engineerCurrentId = message.id; setText("engineer-current", message.spokenText); sendEngineer({type:"engineerAck",messageId:message.id,outcome:"speaking"});
+  const done = (success) => { engineerSpeaking = false; engineerCurrentId = null; engineerLocalDone.add(message.id);sendEngineer({type:"engineerAck",messageId:message.id,outcome:success?"read":"playbackError"}); };
+  const proximityKey=message.key?.startsWith("proximity-")?message.key.slice(10):null,flagKey=message.key?.startsWith("flag-")?message.key.slice(5):null;
+  const fileKey = voiceFileKeys[proximityKey] || voiceFileKeys[flagKey] || voiceFileKeys[message.category] || voiceFileKeys[message.key];
   if (!preferVoiceFiles || !fileKey) { speakFallback(message, done); return; }
   const audio = new Audio(`/voice/pt-BR/${fileKey}.mp3`); audio.volume = voiceVolume; let failed = false;
-  audio.addEventListener("ended", done, { once:true }); audio.addEventListener("error", ()=>{ if (failed) return; failed = true; speakFallback(message, done); }, { once:true });
+  audio.addEventListener("ended", ()=>done(true), { once:true }); audio.addEventListener("error", ()=>{ if (failed) return; failed = true; speakFallback(message, done); }, { once:true });
   audio.play().catch(()=>{ if (failed) return; failed = true; speakFallback(message, done); });
 }
 
-function renderEngineerHistory() {
-  const target = document.querySelector("#engineer-history"); if (!target) return;
-  if (!engineerHistory.length) { target.innerHTML = '<div class="empty-state"><strong>Histórico vazio</strong><p>As mensagens autorizadas aparecerão aqui.</p></div>'; return; }
-  target.innerHTML = engineerHistory.map((message)=>`<article class="report-entry ${message.priority>=3?"critical":message.priority===2?"warning":"info"}"><time>${new Date(message.createdAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"})}</time><div><strong>${message.title}</strong><p>${message.text}</p></div></article>`).join("");
-}
-
-function processEngineer(snapshot) {
-  if (engineerSession !== snapshot.session.uid) { engineerSession = snapshot.session.uid; lastEngineerReportId = snapshot.report?.[0]?.id ?? 0; lastEngineerState = ""; engineerQueue.length = 0; engineerCooldowns.clear(); }
-  const selected = selectedDriver(snapshot); if (!selected) return;
-  const newReports = (snapshot.report ?? []).filter((entry)=>entry.id > (lastEngineerReportId ?? entry.id) && (!entry.involvedCars?.length || entry.involvedCars.includes(selected.carIndex) || ["flag","safetyCar","weather","drs"].includes(entry.category))).sort((a,b)=>a.id-b.id);
-  for (const entry of newReports) enqueueEngineer({ key:`report-${entry.id}`, audioKey:entry.category, title:entry.title, text:`${entry.title}. ${entry.detail}`, priority:entry.severity==="critical"?3:entry.severity==="warning"?2:1, cooldownMs:0, force:true });
-  if (snapshot.report?.length) lastEngineerReportId = Math.max(lastEngineerReportId ?? 0, ...snapshot.report.map((entry)=>entry.id));
-  let state = "clear", message = null; const proximity = snapshot.proximity;
-  if (snapshot.race.flag === 4) { state="red"; message={key:"red",title:"Bandeira vermelha",text:"Bandeira vermelha. Reduza e siga as instruções.",priority:3,cooldownMs:30000}; }
-  else if (snapshot.race.safetyCarStatus === 1) { state="safetyCar"; message={key:"safetyCar",title:"Safety Car",text:"Safety Car na pista. Reduza e respeite o delta.",priority:3,cooldownMs:30000}; }
-  else if (snapshot.race.safetyCarStatus === 2) { state="vsc"; message={key:"safetyCar",title:"Virtual Safety Car",text:"Virtual Safety Car. Respeite o delta.",priority:3,cooldownMs:30000}; }
-  else if (snapshot.race.flag === 2) { state="blue"; message={key:"blue",title:"Bandeira azul",text:"Bandeira azul. Deixe o carro mais rápido passar.",priority:3,cooldownMs:20000}; }
-  else if (selected.player && proximity?.valid && proximity.left === "alongside" && proximity.right === "alongside") { state="both"; message={key:"both",title:"Três carros",text:"Três carros. Mantenha sua linha.",priority:4,cooldownMs:3000}; }
-  else if (selected.player && proximity?.valid && proximity.left === "alongside") { state="left"; message={key:"left",title:"Carro à esquerda",text:"Carro à esquerda.",priority:4,cooldownMs:3000}; }
-  else if (selected.player && proximity?.valid && proximity.right === "alongside") { state="right"; message={key:"right",title:"Carro à direita",text:"Carro à direita.",priority:4,cooldownMs:3000}; }
-  else if (selected.fuelRemainingLaps != null && selected.fuelRemainingLaps < 2) { state="fuel"; message={key:"fuel",title:"Combustível baixo",text:`Combustível baixo. ${selected.fuelRemainingLaps.toFixed(1)} voltas restantes.`,priority:2,cooldownMs:45000}; }
-  if (message && state !== lastEngineerState) enqueueEngineer(message);
-  if (state === "clear" && ["left","right","both"].includes(lastEngineerState)) enqueueEngineer({key:"clear",title:"Pista livre",text:"Livre.",priority:3,cooldownMs:1000,force:true});
-  lastEngineerState = state;
+function sendEngineer(command) { if (engineerSocket?.readyState===WebSocket.OPEN) engineerSocket.send(JSON.stringify({...command,clientId:engineerClientId})); }
+function renderEngineerState(state) {
+  if (engineerSessionUid!==currentSnapshot?.session.uid) { engineerSessionUid=currentSnapshot?.session.uid??null;engineerLocalDone.clear(); }
+  engineerState=state;for(const message of state.messages??[])if(message.deliveries?.some((delivery)=>delivery.clientId===engineerClientId&&["read","error"].includes(delivery.status)))engineerLocalDone.add(message.id);
+  const summary=state.summary??{};setText("engineer-count-pending",summary.pending??0);setText("engineer-count-read",summary.read??0);setText("engineer-count-discarded",summary.discarded??0);setText("engineer-count-expired",summary.expired??0);
+  const queue=document.querySelector("#engineer-queue");if(queue)queue.innerHTML=state.pending?.length?state.pending.map((message,index)=>`<article class="engineer-message queue-item" style="--message-colour:${safeColour(message.colour)};--priority-colour:${safeColour(message.priorityColour)}"><strong class="queue-order">${index+1}</strong><div><span>P${message.priority} · ${escapeHtml(message.category)}</span><strong>${escapeHtml(message.spokenText)}</strong><small>${message.expiresAt?`expira em ${Math.max(0,Math.ceil((message.expiresAt-Date.now())/1000))}s`:"sem expiração"}</small></div><button type="button" data-engineer-remove="${message.id}">Remover</button></article>`).join(""):'<div class="empty-state"><strong>Fila vazia</strong><p>Nenhuma mensagem aguardando leitura neste dispositivo.</p></div>';
+  const history=document.querySelector("#engineer-history"),statusLabels={pending:"Pendente",speaking:"Falando",read:"Lida",expired:"Expirada",superseded:"Substituída",deduplicated:"Deduplicada",removed:"Removida",error:"Erro"};if(history)history.innerHTML=state.messages?.length?state.messages.map((message)=>`<article class="engineer-message audit-item status-${message.status}" style="--message-colour:${safeColour(message.colour)};--priority-colour:${safeColour(message.priorityColour)}"><time>${new Date(message.createdAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit",second:"2-digit"})}</time><div><span>P${message.priority} · ${escapeHtml(message.category)} · ${escapeHtml(statusLabels[message.status]??message.status)}</span><strong>${escapeHtml(message.title)}</strong><p>Voz: “${escapeHtml(message.spokenText)}”${message.detail?` · ${escapeHtml(message.detail)}`:""}</p><small>${escapeHtml(message.reason??`${message.deliveries?.length??0} confirmação(ões)`)}</small></div></article>`).join(""):'<div class="empty-state"><strong>Histórico vazio</strong><p>Todas as decisões de leitura aparecerão aqui.</p></div>';
+  if(!engineerSpeaking)setText("engineer-current",state.current?.spokenText??"Nenhuma mensagem");playEngineerQueue();
 }
 
 function selectedDriver(snapshot) { const selected=snapshot.drivers?.find((driver)=>driver.carIndex===selectedCarIndex)??snapshot.drivers?.find((driver)=>driver.player)??null;if(selected&&selectedCarIndex<0)selectedCarIndex=selected.carIndex;return selected; }
 function sourceClass(driver) { return `source-${driver?.dataSource ?? "unavailable"}`; }
+function sourceBadge(driver) { const sources={direct:["📡","Dado direto da telemetria"],estimated:["🧮","Valor estimado pelo painel"],unavailable:["🚫","Dado indisponível"]},[emoji,label]=sources[driver?.dataSource]??sources.unavailable;return `<span class="source-badge" role="img" aria-label="${label}" title="${label}">${emoji}</span>`; }
+function tyreBadge(compound) { const tyres={7:["inter","Pneu intermediário"],8:["wet","Pneu de chuva"],16:["soft","Pneu macio"],17:["medium","Pneu médio"],18:["hard","Pneu duro"]},[kind,label]=tyres[compound]??["unknown","Composto indisponível"];return `<span class="tyre-badge ${kind}" role="img" aria-label="${label}" title="${label}"><i></i></span>`; }
+function validTime(value) { return Number.isFinite(value) && value > 0; }
+function formatSector(ms) { if (!validTime(ms)) return "--.---"; return `${Math.floor(ms/1000)}.${String(Math.round(ms%1000)).padStart(3,"0")}`; }
+function deltaCell(value) { if (!Number.isFinite(value)) return `<strong class="delta-cell time-missing">—</strong>`;const sign=value>0?"+":value<0?"−":"±";return `<strong class="delta-cell ${value>0?"delta-loss":"delta-gain"}">${sign}${(Math.abs(value)/1000).toFixed(3)}</strong>`; }
+function currentTimingColour(value, personalBest, sessionBest) { if (!validTime(value)) return "time-missing";if(validTime(sessionBest)&&value===sessionBest)return "time-session-best";if(validTime(personalBest)&&value===personalBest)return "time-personal-best";if(!validTime(personalBest)||value<personalBest||validTime(sessionBest)&&value<sessionBest)return "time-pending";return "time-slower"; }
+function bestTimingColour(value, sessionBest) { return validTime(value)&&validTime(sessionBest)&&value===sessionBest?"time-session-best":"time-missing"; }
+function timingCell(value, personalBest, sessionBest, sector=false, running=false) { const formatter=sector?formatSector:formatTime,bestClass=bestTimingColour(personalBest,sessionBest),currentClass=running?"time-running":currentTimingColour(value,personalBest,sessionBest);return `<span class="timing-cell"><strong class="${currentClass}">${validTime(value)?formatter(value):sector?"--.---":"—:—.---"}</strong><small class="${bestClass}">${validTime(personalBest)?formatter(personalBest):sector?"--.---":"—:—.---"}</small></span>`; }
+function displayedTiming(driver, now) { const live={lapTimeMs:driver.currentLapTimeMs,sectors:[...driver.sectorsMs]},previous=timingRowsState.get(driver.carIndex);let hold=previous?.hold??null;if(previous&&driver.currentLap>previous.lapNumber){const completedLapNumber=driver.currentLap-1,completed=(driver.laps??[]).find((lap)=>lap.lapNumber===completedLapNumber);hold={until:now+7000,lapNumber:completedLapNumber,confirmed:Boolean(completed),values:{lapTimeMs:completed?.lapTimeMs||driver.lastLapTimeMs||previous.live.lapTimeMs,sectors:[completed?.sector1TimeMs||previous.live.sectors[0],completed?.sector2TimeMs||previous.live.sectors[1],completed?.sector3TimeMs||previous.live.sectors[2]]}};}if(hold&&!hold.confirmed){const completed=(driver.laps??[]).find((lap)=>lap.lapNumber===hold.lapNumber);if(completed){hold={...hold,confirmed:true,values:{lapTimeMs:completed.lapTimeMs,sectors:[completed.sector1TimeMs,completed.sector2TimeMs,completed.sector3TimeMs]}};}}if(hold&&now>=hold.until)hold=null;timingRowsState.set(driver.carIndex,{lapNumber:driver.currentLap,live,hold});return {values:hold?.values??live,held:Boolean(hold),confirmed:hold?.confirmed??false}; }
+function sessionBests(drivers) { const minimum=(values)=>{const valid=values.filter(validTime);return valid.length?Math.min(...valid):null;};return {lap:minimum(drivers.map((driver)=>driver.bestLapTimeMs)),sectors:[0,1,2].map((index)=>minimum(drivers.map((driver)=>driver.bestSectorsMs[index])))}; }
+function timingColumns(driver,bests,now) { const shown=displayedTiming(driver,now),values=shown.values,pendingResult=shown.held&&!shown.confirmed;return `${timingCell(values.lapTimeMs,driver.bestLapTimeMs,bests.lap,false,!shown.held||pendingResult)}${values.sectors.map((value,index)=>timingCell(value,driver.bestSectorsMs[index],bests.sectors[index],true,pendingResult||!shown.held&&index===driver.sector)).join("")}`; }
 function carDiagram(driver, mode) {
   const tyre = (index) => mode === "temperature" ? driver?.tyres.innerTemperaturesC?.[index] : driver?.tyres.wearPercent?.[index];
   const color = (value, hot = false) => value == null ? "#343b45" : hot ? value > 110 ? "#ff4655" : value > 85 ? "#42e67d" : "#3492ff" : value > 60 ? "#ff4655" : value > 30 ? "#ffb000" : "#42e67d";
-  return `<svg class="car-schematic" viewBox="0 0 260 440" role="img" aria-label="Monoposto visto de cima"><path d="M105 35h50l13 78 35 38-18 157-35 58h-40l-35-58-18-157 35-38z" fill="#20262e" stroke="#707985" stroke-width="4"/><path d="M55 44h150v26H55zM48 350h164v30H48z" fill="#343c46"/><rect x="43" y="105" width="38" height="92" rx="12" fill="${color(tyre(2),mode === "temperature")}"/><rect x="179" y="105" width="38" height="92" rx="12" fill="${color(tyre(3),mode === "temperature")}"/><rect x="43" y="264" width="38" height="104" rx="12" fill="${color(tyre(0),mode === "temperature")}"/><rect x="179" y="264" width="38" height="104" rx="12" fill="${color(tyre(1),mode === "temperature")}"/><text x="130" y="28" text-anchor="middle">ASA ${driver?.damage.frontWingPercent ?? "—"}%</text><text x="130" y="225" text-anchor="middle">MOTOR ${driver?.damage.enginePercent ?? "—"}%</text><text x="130" y="415" text-anchor="middle">CÂMBIO ${driver?.damage.gearboxPercent ?? "—"}%</text></svg>`;
+  const damage=driver?.damage??{},component=(value)=>mode==="damage"?color(value):"#3b444f";
+  return `<svg class="car-schematic" viewBox="0 0 280 500" role="img" aria-label="Monoposto visto de cima com pneus, asas, assoalho, motor e câmbio"><path d="M54 35h172v15l-34 13-30 4-5 44-17 26-17-26-5-44-30-4-34-13z" fill="${component(damage.frontWingPercent)}" stroke="#aab2bc" stroke-width="3"/><path d="M124 45h32l9 76 30 35-19 72 15 98-25 69-11 31h-30l-11-31-25-69 15-98-19-72 30-35z" fill="${component(damage.floorPercent)}" stroke="#7d8792" stroke-width="3"/><path d="M126 67h28l6 73-20 29-20-29z" fill="#171c22" stroke="#8e98a4" stroke-width="2"/><ellipse cx="140" cy="185" rx="25" ry="42" fill="#12161b" stroke="#69737e" stroke-width="3"/><path d="M108 238h64l10 83-20 56h-44l-20-56z" fill="${component(damage.enginePercent)}" stroke="#9aa3ad" stroke-width="2"/><path d="M119 377h42l10 56-31 27-31-27z" fill="${component(damage.gearboxPercent)}" stroke="#929ca7" stroke-width="2"/><path d="M48 424h184v35l-45 9h-94l-45-9z" fill="${component(damage.rearWingPercent)}" stroke="#aab2bc" stroke-width="3"/><rect x="35" y="112" width="43" height="105" rx="12" fill="${color(tyre(2),mode === "temperature")}" stroke="#111" stroke-width="5"/><rect x="202" y="112" width="43" height="105" rx="12" fill="${color(tyre(3),mode === "temperature")}" stroke="#111" stroke-width="5"/><rect x="31" y="302" width="48" height="119" rx="13" fill="${color(tyre(0),mode === "temperature")}" stroke="#111" stroke-width="5"/><rect x="201" y="302" width="48" height="119" rx="13" fill="${color(tyre(1),mode === "temperature")}" stroke="#111" stroke-width="5"/><path d="M79 150h35M166 150h36M79 360h31M170 360h31" stroke="#8a949f" stroke-width="8"/><path d="M140 222v151" stroke="#151a20" stroke-width="7" stroke-dasharray="5 7"/></svg>`;
+}
+
+function mobileIsOpen() { return !document.querySelector("#mobile-cockpit")?.hidden; }
+
+function setMobilePage(page) {
+  if (!document.querySelector(`[data-mobile-page="${page}"]`)) return;
+  mobilePage = page;
+  document.querySelectorAll("[data-mobile-page]").forEach((panel) => { panel.hidden = panel.dataset.mobilePage !== page; panel.classList.toggle("active", panel.dataset.mobilePage === page); });
+  document.querySelectorAll("[data-mobile-page-button]").forEach((button) => button.classList.toggle("active", button.dataset.mobilePageButton === page));
+  if (page === "track" && currentSnapshot) requestAnimationFrame(() => renderMobileMap(currentSnapshot));
+}
+
+function renderMobileMap(snapshot) {
+  if (!mobileIsOpen() || mobilePage !== "track") return;
+  if (knownTrackPath) { syncMobileKnownMap(); return; }
+  fields.mobileKnownTrack?.setAttribute("hidden", ""); fields.mobileMinimap.hidden = false;
+  const colours = new Map((snapshot.classification ?? []).map((car) => [car.carIndex, car]));
+  renderMap((snapshot.map?.cars ?? []).map((car) => ({ ...car, ...colours.get(car.index), player: Boolean(colours.get(car.index)?.player) })), fields.mobileMinimap, false);
+}
+
+function showNextMobileEvent() {
+  if (mobileEventActive || !mobileIsOpen()) return;
+  const event = mobileEventQueue.shift(); if (!event) return;
+  const overlay = document.querySelector("#mobile-event-overlay"); if (!overlay) return;
+  mobileEventActive = true; overlay.className = `mobile-event-overlay ${event.kind}`; overlay.hidden = false;
+  setText("mobile-event-title", event.title); setText("mobile-event-detail", event.detail ?? "");
+  clearTimeout(mobileEventTimer); mobileEventTimer = setTimeout(() => { overlay.hidden = true; mobileEventActive = false; showNextMobileEvent(); }, 3000);
+}
+
+function enqueueMobileEvent(event) {
+  if (!mobileIsOpen()) return;
+  const duplicate = mobileEventQueue.some((queued) => queued.key === event.key);
+  if (!duplicate) { mobileEventQueue.push(event); mobileEventQueue.sort((a, b) => b.priority - a.priority); }
+  showNextMobileEvent();
+}
+
+function mobileFlagState(race) {
+  if (race.safetyCarStatus === 1) return { key: "sc", label: "SAFETY CAR", kind: "yellow", title: "SAFETY CAR", detail: "", priority: 100 };
+  if (race.safetyCarStatus === 2) return { key: "vsc", label: "VIRTUAL SC", kind: "yellow", title: "VIRTUAL SAFETY CAR", detail: "", priority: 100 };
+  return ({ 1: { key:"green",label:"BANDEIRA VERDE",kind:"green",title:"BANDEIRA VERDE",priority:70 }, 2: { key:"blue",label:"BANDEIRA AZUL",kind:"blue",title:"BANDEIRA AZUL",priority:80 }, 3: { key:"yellow",label:"BANDEIRA AMARELA",kind:"yellow",title:"BANDEIRA AMARELA",priority:90 }, 4: { key:"red",label:"BANDEIRA VERMELHA",kind:"red",title:"BANDEIRA VERMELHA",priority:100 } })[race.flag] ?? { key:"clear",label:"PISTA LIVRE",kind:"green",title:"PISTA LIVRE",priority:60 };
+}
+
+function detectMobileTransitions(snapshot) {
+  const { race, damage, session } = snapshot;
+  const damageValues = { "Asa dianteira":damage.frontWingPercent, "Asa traseira":damage.rearWingPercent, Assoalho:damage.floorPercent, Motor:damage.enginePercent, "Câmbio":damage.gearboxPercent, DRS:damage.drsFault ? 100 : 0, ERS:damage.ersFault ? 100 : 0 };
+  if (mobileSessionUid !== session.uid) {
+    mobileSessionUid = session.uid; mobilePreviousFlag = race.flag; mobilePreviousSafetyCar = race.safetyCarStatus; mobilePreviousDamage = damageValues; mobileLastSlowDownAt = 0;
+    mobileEventQueue.length = 0; return;
+  }
+  const flagChanged = race.flag !== mobilePreviousFlag;
+  const safetyChanged = race.safetyCarStatus !== mobilePreviousSafetyCar;
+  if (safetyChanged) {
+    const state = mobileFlagState(race);
+    enqueueMobileEvent(state);
+  } else if (flagChanged) enqueueMobileEvent(mobileFlagState(race));
+  if (mobilePreviousDamage) {
+    const increases = Object.entries(damageValues).map(([name, value]) => ({ name, value, increase: Number.isFinite(value) && Number.isFinite(mobilePreviousDamage[name]) ? value - mobilePreviousDamage[name] : 0 })).filter((item) => item.increase > 0).sort((a,b) => b.increase-a.increase);
+    if (increases.length && mobileIsOpen()) {
+      const returnPage = mobilePage; mobileDamageNotice = `${increases[0].name.toUpperCase()} · ${increases[0].value}%`; setMobilePage("car");
+      clearTimeout(mobileDamageTimer); mobileDamageTimer = setTimeout(() => { mobileDamageNotice=null;if(mobileIsOpen()&&mobilePage==="car")setMobilePage(returnPage); }, 4000);
+    }
+  }
+  mobilePreviousFlag = race.flag; mobilePreviousSafetyCar = race.safetyCarStatus; mobilePreviousDamage = damageValues;
+}
+
+function renderMobileCockpit(snapshot) {
+  const { car, tyres, damage, race, connection, nearby, proximity, timing } = snapshot;
+  detectMobileTransitions(snapshot);
+  const shownSpeed = car.speed == null ? null : speedUnit === "mph" ? Math.round(car.speed * .621371) : car.speed;
+  setText("mobile-speed", display(shownSpeed)); setText("mobile-speed-unit", speedUnit === "mph" ? "mph" : "km/h");
+  setText("mobile-gear", car.gear === 0 ? "N" : car.gear === -1 ? "R" : display(car.gear));
+  setText("mobile-position", car.position == null ? "—" : `P${car.position}`); setText("mobile-lap", `${display(car.currentLap)}/${display(race.totalLaps)}`);
+  const nearestCandidates=[nearby?.ahead&&{name:nearby.ahead.name,gapMs:nearby.ahead.gapMs,direction:"ahead"},nearby?.behind&&{name:nearby.behind.name,gapMs:nearby.behind.gapMs,direction:"behind"}].filter(Boolean).sort((a,b)=>Math.abs(a.gapMs)-Math.abs(b.gapMs));const nearest=nearestCandidates[0],nearestField=document.querySelector('[data-field="mobile-nearest"]');if(nearestField){nearestField.className=nearest?.direction??"";nearestField.textContent=nearest?`${nearest.direction==="ahead"?"+":"−"}${(Math.abs(nearest.gapMs)/1000).toFixed(3)} ${nearest.name}`:"SEM INTERVALO";}
+  const delta = timing?.deltaMs; setText("mobile-delta", delta == null ? "—" : `${delta > 0 ? "+" : "−"}${(Math.abs(delta)/1000).toFixed(3)}`);
+  document.querySelector(".mobile-delta")?.classList.toggle("positive", delta != null && delta > 0); document.querySelector(".mobile-delta")?.classList.toggle("negative", delta != null && delta <= 0);
+  setText("mobile-fuel", car.fuelKg == null ? "—" : `${car.fuelKg.toFixed(1)} kg`); setText("mobile-fuel-laps", car.fuelRemainingLaps == null ? "— voltas" : `${car.fuelRemainingLaps.toFixed(1)} voltas`);
+  const ersPercent = car.ersEnergyMj == null ? null : Math.min(100, Math.max(0, car.ersEnergyMj / 4 * 100)); setText("mobile-ers", ersPercent == null ? "—%" : `${Math.round(ersPercent)}%`);
+  const ersBar = document.querySelector('[data-field="mobile-ers-bar"]'); if (ersBar) ersBar.style.width = `${ersPercent ?? 0}%`;
+  const averageWear = tyres.wearPercent?.reduce((sum,value)=>sum+value,0)/4; setText("mobile-tyre", compoundLabels[car.tyreCompound] ?? display(car.tyreCompound)); setText("mobile-wear", Number.isFinite(averageWear) ? `${averageWear.toFixed(0)}% · ${display(car.tyreAgeLaps)}v` : "—");
+  const revPercent = car.revLightsPercent ?? Math.min(100, ((car.rpm ?? 0)/(car.maxRpm || 15000))*100); document.querySelectorAll("#mobile-shift-lights .shift-light").forEach((light,index)=>light.classList.toggle("on",revPercent>=((index+1)/15)*100));
+  const leftState = proximity?.valid ? proximity.left : "clear", rightState = proximity?.valid ? proximity.right : "clear";
+  const classifications=new Map((snapshot.classification??[]).map((entry)=>[entry.carIndex,entry])),contacts=document.querySelector("#mobile-radar-contacts");if(contacts)contacts.innerHTML=(proximity?.valid?proximity.contacts??[]:[]).map((contact)=>{const driver=classifications.get(contact.carIndex),x=Math.max(-44,Math.min(44,contact.lateralM/14*44)),y=Math.max(-44,Math.min(44,-contact.longitudinalM/40*44)),approaching=contact.closingSpeedMps>=8;return `<i class="mobile-radar-contact ${approaching?"closing":""}" style="--radar-x:${x}%;--radar-y:${y}%;--car-colour:${safeColour(driver?.colour??carColour(driver??{carIndex:contact.carIndex}))}" role="img" aria-label="${escapeHtml(driver?.name??`Carro ${contact.carIndex+1}`)}, ${contact.distanceM.toFixed(1)} metros"></i>`;}).join("");
+  setText("mobile-radar-state", !proximity?.valid ? "SEM DADOS" : leftState === "alongside" && rightState === "alongside" ? "3 CARROS" : leftState === "alongside" ? "ESQUERDA" : rightState === "alongside" ? "DIREITA" : proximity.rapidApproach ? "APROXIMAÇÃO" : "LIVRE");
+  const aeroOpen=car.drs===true||car.activeAeroMode===1,aeroAvailable=car.drsAllowed===true||car.activeAeroAvailable===true,distances=[car.drsActivationDistanceM,car.activeAeroActivationDistanceM].filter((value)=>Number.isFinite(value)&&value>0),aeroDistance=distances.length?Math.min(...distances):null;
+  const aeroState=aeroOpen?{name:"open",text:"ABERTA"}:aeroAvailable?{name:"available",text:"ABRA"}:aeroDistance!=null&&aeroDistance<=250?{name:"approaching",text:`${Math.round(aeroDistance)} M`}:{name:"unavailable",text:"---"}; const aero=document.querySelector(".mobile-aero");if(aero)aero.className=`mobile-stat mobile-aero ${aeroState.name}`;setText("mobile-aero-label",car.activeAeroMode!=null?"ASA ATIVA":"DRS");setText("mobile-aero",aeroState.text);
+  const flagState=mobileFlagState(race);setText("mobile-flag",flagState.label);const flag=document.querySelector(".mobile-persistent-flag");if(flag)flag.className=`mobile-persistent-flag ${flagState.kind}`;
+  const vscTooFast=race.safetyCarStatus===2&&Number.isFinite(timing?.safetyCarDeltaMs)&&timing.safetyCarDeltaMs<0,now=snapshot.generatedAt??Date.now();if(vscTooFast&&mobileIsOpen()&&now-mobileLastSlowDownAt>=5000){mobileLastSlowDownAt=now;enqueueMobileEvent({key:`vsc-slow-${Math.floor(now/5000)}`,kind:"safety",title:"SLOW DOWN",detail:`${(timing.safetyCarDeltaMs/1000).toFixed(3)}`,priority:110});}
+  setText("mobile-connection",connection.status==="connected"?`${connection.packetsPerSecond??0} PKT/S`:labels[connection.status]?.toUpperCase()??"SEM CONEXÃO");
+  const playerDriver=snapshot.drivers?.find((driver)=>driver.player),diagramDriver=playerDriver??{tyres,damage};const diagram=document.querySelector("#mobile-car-diagram");if(diagram)diagram.innerHTML=carDiagram(diagramDriver,"damage");
+  const maxDamage=Math.max(...Object.values(damage).filter(Number.isFinite));setText("mobile-damage-title",mobileDamageNotice??(Number.isFinite(maxDamage)&&maxDamage>0?`DANO MÁXIMO · ${maxDamage}%`:"SISTEMAS NORMAIS"));
+  const tyreNames=["TE","TD","DE","DD"];const tyreGrid=document.querySelector("#mobile-tyre-grid");if(tyreGrid)tyreGrid.innerHTML=tyreNames.map((name,index)=>`<article><span>${name}</span><strong>${tyres.innerTemperaturesC?.[index]??"—"}°</strong><small>${tyres.wearPercent?.[index]?.toFixed(0)??"—"}%</small></article>`).join("");
+  const damageGrid=document.querySelector("#mobile-damage-grid");if(damageGrid)damageGrid.innerHTML=[["ASA",damage.frontWingPercent],["PISO",damage.floorPercent],["MOTOR",damage.enginePercent],["CÂMBIO",damage.gearboxPercent]].map(([name,value])=>`<article><span>${name}</span><strong>${value==null?"—":`${value}%`}</strong></article>`).join("");
+  setText("mobile-track-name",trackNames[race.trackId]??"PISTA");setText("mobile-session",sessionLabels[race.sessionType]??"SESSÃO");setText("mobile-ahead",nearby?.ahead?`${nearby.ahead.name} · ${(nearby.ahead.gapMs/1000).toFixed(1)}s`:"—");setText("mobile-behind",nearby?.behind?`${nearby.behind.name} · ${(nearby.behind.gapMs/1000).toFixed(1)}s`:"—");setText("mobile-weather",weatherLabels[race.weather]??"—");setText("mobile-strategy",playerDriver?.strategy?.recommendation??(car.fuelRemainingLaps!=null&&car.fuelRemainingLaps<2?"Combustível crítico":"Sem recomendação"));
+  renderMobileMap(snapshot);
 }
 
 function renderModeViews(snapshot) {
   const drivers = snapshot.drivers ?? [], selected = selectedDriver(snapshot), picker = document.querySelector("#driver-picker");
+  if (timingRowsSession !== snapshot.session.uid) { timingRowsState.clear(); timingRowsSession = snapshot.session.uid; }
   if (picker) { const signature = drivers.map((d) => `${d.carIndex}:${d.name}`).join("|"); if (picker.dataset.signature !== signature) { picker.dataset.signature = signature; picker.innerHTML = drivers.map((d) => `<option value="${d.carIndex}">${d.position}. ${d.name}${d.player ? " (Você)" : ""}</option>`).join(""); } picker.value = String(selected?.carIndex ?? selectedCarIndex); }
   setText("track-name", trackNames[snapshot.race.trackId] ?? (snapshot.race.trackId == null ? "—" : `Pista ${snapshot.race.trackId}`));
   setText("strip-session", sessionLabels[snapshot.race.sessionType] ?? (snapshot.race.sessionType==null?"—":`Tipo ${snapshot.race.sessionType}`)); setText("strip-lap", `${snapshot.car.currentLap ?? "—"}/${snapshot.race.totalLaps ?? "—"}`);
@@ -306,8 +432,9 @@ function renderModeViews(snapshot) {
   const leader = drivers.find((d) => d.position === 1), best = [...drivers].filter((d) => d.bestLapTimeMs).sort((a,b) => a.bestLapTimeMs-b.bestLapTimeMs)[0];
   setText("global-leader", leader?.name ?? "—"); setText("global-best-lap", formatTime(best?.bestLapTimeMs)); setText("global-best-driver", best?.name ?? "—"); setText("global-active", drivers.length); setText("global-events", snapshot.report?.length ?? 0);
   document.querySelector("#global-best").innerHTML = best ? `<div><span>Melhor volta da sessão</span><strong>${formatTime(best.bestLapTimeMs)}</strong></div><small>${best.name} · S1 ${formatTime(best.bestSectorsMs[0])} · S2 ${formatTime(best.bestSectorsMs[1])} · S3 ${formatTime(best.bestSectorsMs[2])}</small>` : `<div><strong>Aguardando voltas válidas</strong></div>`;
-  document.querySelector("#global-timing-rows").innerHTML = `<div class="data-row header"><span>POS</span><span>PILOTO</span><span>MELHOR</span><span>S1</span><span>S2</span><span>S3</span><span>FONTE</span></div>` + [...drivers].sort((a,b)=>(a.bestLapTimeMs??Infinity)-(b.bestLapTimeMs??Infinity)).map((d,i)=>`<div class="data-row ${sourceClass(d)}" data-driver="${d.carIndex}"><strong>${i+1}</strong><span>${d.name}</span><span>${formatTime(d.bestLapTimeMs)}</span><span>${formatTime(d.bestSectorsMs[0])}</span><span>${formatTime(d.bestSectorsMs[1])}</span><span>${formatTime(d.bestSectorsMs[2])}</span><small>${d.dataSource}</small></div>`).join("");
-  document.querySelector("#global-tyre-rows").innerHTML = `<div class="data-row header"><span>POS</span><span>PILOTO</span><span>PNEU</span><span>IDADE</span><span>DESGASTE</span><span>VIDA EST.</span><span>FONTE</span></div>` + drivers.map((d)=>{const wear=d.tyres.wearPercent?.reduce((a,b)=>a+b,0)/4;const estimated=Number.isFinite(wear)&&wear>0?Math.max(0,Math.round((100-wear)/(wear/Math.max(1,d.tyreAgeLaps||1)))):null;const life=d.tyreLifeRemainingLaps??estimated;return `<div class="data-row ${sourceClass(d)}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span><span>${compoundLabels[d.tyreCompound]??"—"}</span><span>${d.tyreAgeLaps??"—"}v</span><span>${Number.isFinite(wear)?wear.toFixed(1)+"%":"—"}</span><span>${life==null?"—":life+"v"}</span><small>${d.dataSource}</small></div>`}).join("");
+  const bests=sessionBests(drivers),now=Date.now();
+  document.querySelector("#global-timing-rows").innerHTML = `<div class="data-row timing-table-row header"><span>POS</span><span>PILOTO</span><span>TEMPO</span><span>S1</span><span>S2</span><span>S3</span><span>DELTA</span><span>FONTE</span></div>` + drivers.map((d)=>`<div class="data-row timing-table-row ${sourceClass(d)}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span>${timingColumns(d,bests,now)}${deltaCell(d.deltaMs)}${sourceBadge(d)}</div>`).join("");
+  document.querySelector("#global-tyre-rows").innerHTML = `<div class="data-row header"><span>POS</span><span>PILOTO</span><span>PNEU</span><span>IDADE</span><span>DESGASTE</span><span>VIDA EST.</span><span>FONTE</span></div>` + drivers.map((d)=>{const wear=d.tyres.wearPercent?.reduce((a,b)=>a+b,0)/4;const estimated=Number.isFinite(wear)&&wear>0?Math.max(0,Math.round((100-wear)/(wear/Math.max(1,d.tyreAgeLaps||1)))):null;const life=d.tyreLifeRemainingLaps??estimated;return `<div class="data-row ${sourceClass(d)}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span>${tyreBadge(d.tyreCompound)}<span>${d.tyreAgeLaps??"—"}v</span><span>${Number.isFinite(wear)?wear.toFixed(1)+"%":"—"}</span><span>${life==null?"—":life+"v"}</span>${sourceBadge(d)}</div>`}).join("");
   if (!selected) return;
   const selectedAhead = drivers.find((d)=>d.position===selected.position-1), selectedBehind=drivers.find((d)=>d.position===selected.position+1);
   setText("driver-ahead-full", selectedAhead ? `${selectedAhead.name} · ${((selected.gapToFrontMs||0)/1000).toFixed(3)}s` : "—"); setText("driver-behind-full", selectedBehind ? `${selectedBehind.name} · ${((selectedBehind.gapToFrontMs||0)/1000).toFixed(3)}s` : "—");
@@ -315,19 +442,26 @@ function renderModeViews(snapshot) {
   renderDriverView({ car:legacyCar, tyres:{...selected.tyres}, damage:selected.damage, race:snapshot.race, nearby:{ahead:selectedAhead?{name:selectedAhead.name,gapMs:selected.gapToFrontMs}:null,behind:selectedBehind?{name:selectedBehind.name,gapMs:selectedBehind.gapToFrontMs}:null}, proximity:selected.player?snapshot.proximity:null, timing:{...snapshot.timing,currentLapTimeMs:selected.currentLapTimeMs,bestSectorsMs:selected.bestSectorsMs}, connection:snapshot.connection });
   setText("current-lap", selected.currentLap); setText("race-position", `P${selected.position}`); setText("last-time", formatTime(selected.lastLapTimeMs)); setText("best-time", formatTime(selected.bestLapTimeMs));
   setText("sector-1", formatTime(selected.sectorsMs[0])); setText("sector-2", formatTime(selected.sectorsMs[1])); setText("sector-3", formatTime(selected.sectorsMs[2])); selected.bestSectorsMs.forEach((value,index)=>setText(`best-sector-${index+1}`,`Melhor ${formatTime(value)}`)); setText("current-time",formatTime(selected.currentLapTimeMs));
-  document.querySelector("#driver-lap-history").innerHTML = `<div class="data-row header"><span>VOLTA</span><span>STATUS</span><span>TEMPO</span><span>S1</span><span>S2</span><span>S3</span><span></span></div>` + selected.laps.map((lap)=>`<div class="data-row"><strong>${lap.lapNumber}</strong><span>${lap.valid?"Válida":"Inválida"}</span><span>${formatTime(lap.lapTimeMs)}</span><span>${formatTime(lap.sector1TimeMs)}</span><span>${formatTime(lap.sector2TimeMs)}</span><span>${formatTime(lap.sector3TimeMs)}</span><span></span></div>`).join("");
-  setText("strategy-fuel",selected.fuelKg==null?"—":`${selected.fuelKg.toFixed(1)} kg`); setText("strategy-laps",selected.fuelRemainingLaps==null?"—":`${selected.fuelRemainingLaps.toFixed(1)} voltas`); setText("strategy-tyre-age",selected.tyreAgeLaps==null?"—":`${selected.tyreAgeLaps} voltas`);
-  const remainingLaps = snapshot.race.totalLaps == null ? null : Math.max(0, snapshot.race.totalLaps - selected.currentLap);
-  let recommendation = "Dados insuficientes para recomendar"; let confidence = "Confiança indisponível · nenhum valor privado é estimado";
-  if (snapshot.race.rainForecast?.percentage >= 50) { recommendation = "Prepare a troca para pneus de chuva"; confidence = `Confiança média · ${snapshot.race.rainForecast.percentage}% em ${snapshot.race.rainForecast.minutes} min`; }
-  else if (selected.tyreLifeRemainingLaps != null && remainingLaps != null && selected.tyreLifeRemainingLaps < remainingLaps) { recommendation = "Planeje uma parada: vida útil abaixo das voltas restantes"; confidence = `Confiança ${selected.dataSource === "direct" ? "alta" : "média"} · vida útil ${selected.tyreLifeRemainingLaps} voltas`; }
-  else if (selected.fuelRemainingLaps != null && remainingLaps != null && selected.fuelRemainingLaps < remainingLaps) { recommendation = "Economize combustível"; confidence = `Confiança alta · déficit de ${(remainingLaps-selected.fuelRemainingLaps).toFixed(1)} voltas`; }
-  else if (selected.dataSource === "direct" && remainingLaps != null) { recommendation = "Mantenha o plano atual"; confidence = "Confiança alta · combustível e pneus dentro da janela atual"; }
-  setText("strategy-recommendation", recommendation); setText("strategy-confidence", confidence); setText("strategy-rain", snapshot.race.rainForecast ? `${snapshot.race.rainForecast.percentage}% em ${snapshot.race.rainForecast.minutes} min` : "Sem chuva prevista");
+  const lapHistory = new Map((selected.laps ?? []).map((lap) => [lap.lapNumber, lap]));
+  const positionHistory = new Map((selected.positionHistory ?? []).map((lap) => [lap.lapNumber, lap.position]));
+  const lapNumbers = [...new Set([...lapHistory.keys(), ...positionHistory.keys()])].sort((a, b) => a - b);
+  document.querySelector("#driver-lap-history").innerHTML = `<div class="data-row header"><span>VOLTA</span><span>STATUS</span><span>TEMPO</span><span>S1</span><span>S2</span><span>S3</span><span>POS</span></div>` + lapNumbers.map((lapNumber)=>{const lap=lapHistory.get(lapNumber),position=positionHistory.get(lapNumber);return `<div class="data-row"><strong>${lapNumber}</strong><span>${lap ? lap.valid?"Válida":"Inválida" : "—"}</span><span>${formatTime(lap?.lapTimeMs)}</span><span>${formatTime(lap?.sector1TimeMs)}</span><span>${formatTime(lap?.sector2TimeMs)}</span><span>${formatTime(lap?.sector3TimeMs)}</span><strong>${position ? `P${position}` : "—"}</strong></div>`;}).join("");
+  const strategy=selected.strategy;
+  setText("strategy-fuel",selected.fuelKg==null?"—":`${selected.fuelKg.toFixed(1)} kg`); setText("strategy-tyre-age",selected.tyreAgeLaps==null?"—":`${selected.tyreAgeLaps} voltas`);
+  setText("strategy-consumption",strategy?.fuelConsumptionKgPerLap==null?"—":strategy.fuelConsumptionKgPerLap.toFixed(2));
+  setText("strategy-required",strategy?.fuelRequiredKg==null?"—":`${strategy.fuelRequiredKg.toFixed(1)} kg`);
+  setText("strategy-margin",strategy?.fuelMarginKg==null?"—":`${strategy.fuelMarginKg>=0?"+":"−"}${Math.abs(strategy.fuelMarginKg).toFixed(1)} kg`);
+  setText("strategy-laps",strategy?.fuelAutonomyLaps==null?"—":`${strategy.fuelAutonomyLaps.toFixed(1)} voltas`);
+  setText("strategy-wear-rate",strategy?.tyreWearPercentPerLap==null?"—":strategy.tyreWearPercentPerLap.toFixed(2));
+  setText("strategy-tyre-life",strategy?.tyreLifeRemainingLaps==null?"—":`${strategy.tyreLifeRemainingLaps.toFixed(1)} voltas`);
+  setText("strategy-pit-window",strategy?.pitWindow?strategy.pitWindow.opensInLaps===0?`Agora–${strategy.pitWindow.closesInLaps}v`:`Em ${strategy.pitWindow.opensInLaps}–${strategy.pitWindow.closesInLaps}v`:strategy?.tyreLifeRemainingLaps==null?"Aguardando":"Não necessária");
+  setText("strategy-recommendation",strategy?.recommendation??"Dados privados indisponíveis para este piloto");
+  const confidenceLabels={low:"baixa",medium:"média",high:"alta"};setText("strategy-confidence",strategy?`Confiança ${confidenceLabels[strategy.confidence]} · ${strategy.sampleCount} volta(s) · ${strategy.reason}`:"Fonte indisponível · valores privados não são estimados");
+  setText("strategy-rain", snapshot.race.rainForecast ? `${snapshot.race.rainForecast.percentage}% em ${snapshot.race.rainForecast.minutes} min` : "Sem chuva prevista");
   fields.wheelGrid.innerHTML = `<div class="vehicle-visual">${carDiagram(selected,"temperature")}</div>` + wheels.map((name,index)=>`<article><span>${name}</span><strong>${selected.tyres.innerTemperaturesC?.[index]??"—"}°C</strong><dl><div><dt>Pressão</dt><dd>${selected.tyres.pressuresPsi?.[index]?.toFixed(1)??"—"} PSI</dd></div><div><dt>Desgaste</dt><dd>${selected.tyres.wearPercent?.[index]?.toFixed(1)??"—"}%</dd></div><div><dt>Dano</dt><dd>${selected.tyres.damagePercent?.[index]??"—"}%</dd></div></dl></article>`).join("");
   fields.damageGrid.innerHTML = `<div class="vehicle-visual">${carDiagram(selected,"damage")}</div>` + Object.entries({"Asa dianteira":selected.damage.frontWingPercent,"Asa traseira":selected.damage.rearWingPercent,"Assoalho":selected.damage.floorPercent,"Motor":selected.damage.enginePercent,"Câmbio":selected.damage.gearboxPercent}).map(([label,value])=>`<article><span>${label}</span><strong>${value==null?"—":value+"%"}</strong></article>`).join("");
-  if (location.hash === "#global/classification") document.querySelector(".classification-table").innerHTML = `<div class="data-row header"><span>POS</span><span>PILOTO</span><span>VOLTA</span><span>SETORES</span><span>MELHOR</span><span>PNEU</span><span>LÍDER / INT.</span></div>` + drivers.map((d)=>`<div class="data-row ${d.carIndex===selectedCarIndex?"selected":""}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span><span>${d.currentLap}</span><span>S1 ${formatTime(d.sectorsMs[0])}<br>S2 ${formatTime(d.sectorsMs[1])}</span><span>${formatTime(d.bestLapTimeMs)}</span><span>${compoundLabels[d.tyreCompound]??"—"} · ${d.tyreAgeLaps??"—"}v</span><span>+${(d.gapToLeaderMs/1000).toFixed(3)} / +${(d.gapToFrontMs/1000).toFixed(3)}</span></div>`).join("");
-  if (location.hash === "#driver/classification") { const nearbyDrivers=drivers.filter((d)=>Math.abs(d.position-selected.position)<=2).sort((a,b)=>a.position-b.position); document.querySelector(".classification-table").innerHTML=`<div class="data-row header"><span>POS</span><span>PILOTO</span><span>VOLTA</span><span>INTERVALO</span><span>PNEU</span><span>ERS</span><span>FONTE</span></div>`+nearbyDrivers.map((d)=>`<div class="data-row ${d.carIndex===selected.carIndex?"selected":""}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span><span>${d.currentLap}</span><span>${d.position===1?"LÍDER":"+"+(d.gapToFrontMs/1000).toFixed(3)}</span><span>${compoundLabels[d.tyreCompound]??"—"}</span><span>${d.ersPercent==null?"—":Math.round(d.ersPercent)+"%"}</span><small>${d.dataSource}</small></div>`).join(""); }
+  if (location.hash === "#global/classification") document.querySelector(".classification-table").innerHTML = `<div class="data-row classification-timing-row header"><span>POS</span><span>PILOTO</span><span>TEMPO</span><span>S1</span><span>S2</span><span>S3</span><span>DELTA</span><span>PNEU</span><span>LÍDER / INT.</span><span>FONTE</span></div>` + drivers.map((d)=>`<div class="data-row classification-timing-row ${d.carIndex===selectedCarIndex?"selected":""}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span>${timingColumns(d,bests,now)}${deltaCell(d.deltaMs)}${tyreBadge(d.tyreCompound)}<span>${d.position===1?"LÍDER":`+${(d.gapToLeaderMs/1000).toFixed(3)} / +${(d.gapToFrontMs/1000).toFixed(3)}`}</span>${sourceBadge(d)}</div>`).join("");
+  if (location.hash === "#driver/classification") { const nearbyDrivers=drivers.filter((d)=>Math.abs(d.position-selected.position)<=2).sort((a,b)=>a.position-b.position); document.querySelector(".classification-table").innerHTML=`<div class="data-row driver-classification-row header"><span>POS</span><span>PILOTO</span><span>TEMPO</span><span>S1</span><span>S2</span><span>S3</span><span>DELTA</span><span>PNEU</span><span>INTERVALO</span><span>ERS</span><span>FONTE</span></div>`+nearbyDrivers.map((d)=>`<div class="data-row driver-classification-row ${d.carIndex===selected.carIndex?"selected":""}" data-driver="${d.carIndex}"><strong>P${d.position}</strong><span>${d.name}</span>${timingColumns(d,bests,now)}${deltaCell(d.deltaMs)}${tyreBadge(d.tyreCompound)}<span>${d.position===1?"LÍDER":"+"+(d.gapToFrontMs/1000).toFixed(3)}</span><span>${d.ersPercent==null?"—":Math.round(d.ersPercent)+"%"}</span>${sourceBadge(d)}</div>`).join(""); }
   if (location.hash === "#driver/report") renderReport((snapshot.report??[]).filter((entry)=>entry.involvedCars?.includes(selected.carIndex) || (["flag","safetyCar","weather","drs"].includes(entry.category))));
 }
 
@@ -433,13 +567,17 @@ function renderReport(entries) {
 
 function connect() {
   const socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  engineerSocket = socket;
   fields.wsStatus.textContent = "Conectando ao servidor…";
-  socket.addEventListener("open", () => { retry = 0; fields.wsStatus.textContent = "WebSocket conectado"; });
+  socket.addEventListener("open", () => { retry = 0; fields.wsStatus.textContent = "WebSocket conectado";sendEngineer({type:"engineerClientState",voiceEnabled}); });
   socket.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
     if (message.type === "telemetrySnapshot") render(message);
+    if (message.type === "engineerState") renderEngineerState(message);
+    if (message.type === "engineerMessage") renderEngineerState(message.state);
   });
   socket.addEventListener("close", () => {
+    if (engineerSocket===socket) engineerSocket=null;
     fields.wsStatus.textContent = "Servidor desconectado; reconectando…";
     fields.connection.className = "connection interrupted";
     fields.connection.innerHTML = "<span></span>Conexão interrompida";
@@ -452,14 +590,31 @@ connect();
 fields.speedUnit.value = speedUnit;
 fields.speedUnit.addEventListener("change", () => { speedUnit = fields.speedUnit.value; localStorage.setItem("speedUnit", speedUnit); if (currentSnapshot) render(currentSnapshot); });
 document.querySelector("#driver-fullscreen")?.addEventListener("click", () => { const view = document.querySelector('[data-view="driver"]'); if (!document.fullscreenElement) view?.requestFullscreen?.(); else document.exitFullscreen?.(); });
+async function openMobileCockpit() {
+  const cockpit=document.querySelector("#mobile-cockpit");if(!cockpit)return;cockpit.hidden=false;document.body.classList.add("mobile-cockpit-open");setMobilePage("race");if(currentSnapshot)renderMobileCockpit(currentSnapshot);
+  try { if(!document.fullscreenElement)await cockpit.requestFullscreen?.(); } catch {}
+  try { await screen.orientation?.lock?.("landscape"); } catch {}
+}
+async function closeMobileCockpit(exitFullscreen=true) {
+  const cockpit=document.querySelector("#mobile-cockpit");if(!cockpit)return;cockpit.hidden=true;document.body.classList.remove("mobile-cockpit-open");mobileEventQueue.length=0;mobileEventActive=false;mobileDamageNotice=null;clearTimeout(mobileEventTimer);clearTimeout(mobileDamageTimer);document.querySelector("#mobile-event-overlay")?.setAttribute("hidden","");
+  try { screen.orientation?.unlock?.(); } catch {}
+  if(exitFullscreen&&document.fullscreenElement===cockpit)try{await document.exitFullscreen?.();}catch{}
+}
+document.querySelector("#driver-mobile-open")?.addEventListener("click",openMobileCockpit);
+document.querySelector("#mobile-close")?.addEventListener("click",()=>closeMobileCockpit());
+document.querySelector("#mobile-cockpit")?.addEventListener("click",(event)=>{const pageButton=event.target.closest?.("[data-mobile-page-button]");if(pageButton){clearTimeout(mobileDamageTimer);mobileDamageNotice=null;setMobilePage(pageButton.dataset.mobilePageButton);return;}if(event.target.closest?.("button,.mobile-hud-controls"))return;clearTimeout(mobileDamageTimer);mobileDamageNotice=null;const pages=["race","car","track"],next=pages[(pages.indexOf(mobilePage)+1)%pages.length];setMobilePage(next);});
+let mobileTouchStart=null;document.querySelector("#mobile-cockpit")?.addEventListener("touchstart",(event)=>{const touch=event.touches[0];mobileTouchStart=touch?{x:touch.clientX,y:touch.clientY}:null;},{passive:true});document.querySelector("#mobile-cockpit")?.addEventListener("touchend",(event)=>{const touch=event.changedTouches[0];if(!touch||!mobileTouchStart)return;const dx=touch.clientX-mobileTouchStart.x,dy=touch.clientY-mobileTouchStart.y;mobileTouchStart=null;if(dy>80&&Math.abs(dy)>Math.abs(dx)){event.preventDefault();closeMobileCockpit();}},{passive:false});
+document.addEventListener("fullscreenchange",()=>{const cockpit=document.querySelector("#mobile-cockpit");if(cockpit&&!cockpit.hidden&&!document.fullscreenElement)closeMobileCockpit(false);});
 document.querySelector("#capture-start")?.addEventListener("click", () => captureAction("start").catch((error) => alert(error.message)));
 document.querySelector("#capture-stop")?.addEventListener("click", () => captureAction("stop").catch((error) => alert(error.message)));
 document.querySelector("#driver-picker")?.addEventListener("change",(event)=>{selectedCarIndex=Number(event.target.value);localStorage.setItem("selectedCarIndex",String(selectedCarIndex));if(currentSnapshot)render(currentSnapshot);});
 document.addEventListener("click",(event)=>{const row=event.target.closest?.("[data-driver]");if(!row)return;selectedCarIndex=Number(row.dataset.driver);localStorage.setItem("selectedCarIndex",String(selectedCarIndex));location.hash="#driver/hud";});
 document.querySelector("#map-whole")?.addEventListener("click",()=>{mapMode="whole";localStorage.setItem("driverMapMode",mapMode);applyDriverMapMode();});
 document.querySelector("#map-follow")?.addEventListener("click",()=>{mapMode="follow";localStorage.setItem("driverMapMode",mapMode);applyDriverMapMode();});
-document.querySelector("#voice-toggle")?.addEventListener("click",()=>{ voiceEnabled=!voiceEnabled; localStorage.setItem("engineerVoiceEnabled",String(voiceEnabled)); updateVoiceUi(); if (voiceEnabled) enqueueEngineer({key:"voice-test",title:"Engenheiro ativado",text:"Rádio funcionando. Engenheiro ativado.",priority:2,cooldownMs:0,force:true}); else { window.speechSynthesis?.cancel(); engineerQueue.length=0; engineerSpeaking=false; } });
-document.querySelector("#voice-test")?.addEventListener("click",()=>{ if (!voiceEnabled) { voiceEnabled=true; localStorage.setItem("engineerVoiceEnabled","true"); updateVoiceUi(); } enqueueEngineer({key:`test-${Date.now()}`,title:"Teste de rádio",text:"Teste de rádio. A comunicação está funcionando.",priority:3,cooldownMs:0,force:true}); });
+document.querySelector("#voice-toggle")?.addEventListener("click",()=>{ voiceEnabled=!voiceEnabled; localStorage.setItem("engineerVoiceEnabled",String(voiceEnabled)); updateVoiceUi();sendEngineer({type:"engineerClientState",voiceEnabled}); });
+document.querySelector("#voice-test")?.addEventListener("click",()=>{ if (!voiceEnabled) { voiceEnabled=true; localStorage.setItem("engineerVoiceEnabled","true"); updateVoiceUi();sendEngineer({type:"engineerClientState",voiceEnabled:true}); } sendEngineer({type:"engineerTest"}); });
+document.querySelector("#engineer-clear")?.addEventListener("click",()=>sendEngineer({type:"engineerClearPending"}));
+document.querySelector("#engineer-queue")?.addEventListener("click",(event)=>{const button=event.target.closest?.("[data-engineer-remove]");if(button)sendEngineer({type:"engineerRemove",messageId:Number(button.dataset.engineerRemove)});});
 document.querySelector("#voice-volume")?.addEventListener("input",(event)=>{voiceVolume=Number(event.target.value);localStorage.setItem("engineerVoiceVolume",String(voiceVolume));});
 document.querySelector("#voice-files")?.addEventListener("change",(event)=>{preferVoiceFiles=event.target.checked;localStorage.setItem("engineerPreferFiles",String(preferVoiceFiles));});
 document.querySelector("#voice-select")?.addEventListener("change",(event)=>localStorage.setItem("engineerVoice",event.target.value));
