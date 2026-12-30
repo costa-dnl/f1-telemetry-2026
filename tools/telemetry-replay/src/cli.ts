@@ -1,7 +1,7 @@
 import dgram from "node:dgram";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { PacketParseError, parseHeader, parsePacket } from "@f1/protocol-2026";
+import { HEADER_SIZE, PacketParseError, parseHeader, parsePacket } from "@f1/protocol-2026";
 import { carDamagePacket, carSetupsPacket, carStatusPacket, carTelemetry2Packet, carTelemetryPacket, eventPacket, lapDataPacket, motionExPacket, motionPacket, participantsPacket, sessionHistoryPacket, sessionPacket } from "./packets.js";
 
 const MAGIC = Buffer.from("F1TR2026", "ascii");
@@ -108,10 +108,12 @@ async function analyze() {
     const length = data.readUInt16LE(offset + 4); offset += 6;
     if (offset + length > data.length) throw new Error("Truncated capture packet");
     const packet = data.subarray(offset, offset + length);
-    const packetId = data.readUInt8(offset + 6), sessionUid = data.readBigUInt64LE(offset + 7).toString(), frame = data.readUInt32LE(offset + 23);
-    packetIds.set(packetId, (packetIds.get(packetId) ?? 0) + 1); sessionUids.set(sessionUid, (sessionUids.get(sessionUid) ?? 0) + 1);
-    const sizes = packetSizes.get(packetId) ?? new Map<number, number>(); sizes.set(length, (sizes.get(length) ?? 0) + 1); packetSizes.set(packetId, sizes);
-    const flow = `${sessionUid}:${packetId}`, previous = frames.get(flow); if (previous === frame) duplicateFrames++; else if (previous !== undefined && frame < previous) backwardsFrames++; frames.set(flow, frame);
+    if (length >= HEADER_SIZE) {
+      const packetId = packet.readUInt8(6), sessionUid = packet.readBigUInt64LE(7).toString(), frame = packet.readUInt32LE(23);
+      packetIds.set(packetId, (packetIds.get(packetId) ?? 0) + 1); sessionUids.set(sessionUid, (sessionUids.get(sessionUid) ?? 0) + 1);
+      const sizes = packetSizes.get(packetId) ?? new Map<number, number>(); sizes.set(length, (sizes.get(length) ?? 0) + 1); packetSizes.set(packetId, sizes);
+      const flow = `${sessionUid}:${packetId}`, previous = frames.get(flow); if (previous === frame) duplicateFrames++; else if (previous !== undefined && frame < previous) backwardsFrames++; frames.set(flow, frame);
+    }
     try { const header = parseHeader(packet); formats.set(header.packetFormat, (formats.get(header.packetFormat) ?? 0) + 1); playerIndexes.set(header.playerCarIndex, (playerIndexes.get(header.playerCarIndex) ?? 0) + 1); }
     catch { /* parsePacket classifica o cabeçalho inválido abaixo */ }
     try {
