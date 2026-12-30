@@ -36,7 +36,7 @@ let preferVoiceFiles = localStorage.getItem("engineerPreferFiles") === "true";
 const storedEngineerClientId = localStorage.getItem("engineerClientId") ?? "";
 const engineerClientId = storedEngineerClientId.length >= 8 && storedEngineerClientId.length <= 100 ? storedEngineerClientId : `reader-${[...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 localStorage.setItem("engineerClientId", engineerClientId);
-let engineerSocket = null, engineerState = null, engineerSpeaking = false, engineerCurrentId = null, engineerSessionUid = null;
+let engineerSocket = null, engineerState = null, engineerSpeaking = false, engineerCurrentId = null, engineerEpoch = null;
 const engineerLocalDone = new Set();
 const voiceFileKeys = { flag:"flag", safetyCar:"safety-car", collision:"collision", warning:"warning", penalty:"penalty", driveThrough:"drive-through", weather:"weather", drs:"drs", disqualification:"disqualification", blue:"blue-flag", yellow:"yellow-flag", red:"red-flag", fuel:"low-fuel", left:"car-left", right:"car-right", both:"three-wide", clear:"clear" };
 const trackNames = { 0:"Melbourne",2:"Shanghai",3:"Bahrain",4:"Barcelona",5:"Mônaco",6:"Montreal",7:"Silverstone",9:"Hungaroring",10:"Spa-Francorchamps",11:"Monza",12:"Singapura",13:"Suzuka",14:"Abu Dhabi",15:"Austin",16:"Interlagos",17:"Áustria",18:"Sóchi",19:"México",20:"Baku",26:"Zandvoort",27:"Ímola",29:"Miami",30:"Las Vegas",31:"Losail",32:"Jeddah" };
@@ -289,8 +289,9 @@ function speakFallback(message, done) {
 function playEngineerQueue() {
   if (!voiceEnabled || engineerSpeaking || !engineerState?.pending?.length) return;
   const message = engineerState.pending.find((item)=>!engineerLocalDone.has(item.id)); if (!message) return;
+  const epoch = engineerEpoch;
   engineerSpeaking = true; engineerCurrentId = message.id; setText("engineer-current", message.spokenText); sendEngineer({type:"engineerAck",messageId:message.id,outcome:"speaking"});
-  const done = (success) => { engineerSpeaking = false; engineerCurrentId = null; engineerLocalDone.add(message.id);sendEngineer({type:"engineerAck",messageId:message.id,outcome:success?"read":"playbackError"}); };
+  const done = (success) => { engineerSpeaking = false; engineerCurrentId = null; if (epoch !== engineerEpoch) { playEngineerQueue(); return; } engineerLocalDone.add(message.id);sendEngineer({type:"engineerAck",messageId:message.id,outcome:success?"read":"playbackError"}); };
   const proximityKey=message.key?.startsWith("proximity-")?message.key.slice(10):null,flagKey=message.key?.startsWith("flag-")?message.key.slice(5):null;
   const fileKey = voiceFileKeys[proximityKey] || voiceFileKeys[flagKey] || voiceFileKeys[message.category] || voiceFileKeys[message.key];
   if (!preferVoiceFiles || !fileKey) { speakFallback(message, done); return; }
@@ -301,7 +302,7 @@ function playEngineerQueue() {
 
 function sendEngineer(command) { if (engineerSocket?.readyState===WebSocket.OPEN) engineerSocket.send(JSON.stringify({...command,clientId:engineerClientId})); }
 function renderEngineerState(state) {
-  if (engineerSessionUid!==currentSnapshot?.session.uid) { engineerSessionUid=currentSnapshot?.session.uid??null;engineerLocalDone.clear(); }
+  if (engineerEpoch!==state.epoch) { engineerEpoch=state.epoch;engineerLocalDone.clear(); }
   engineerState=state;for(const message of state.messages??[])if(message.deliveries?.some((delivery)=>delivery.clientId===engineerClientId&&["read","error"].includes(delivery.status)))engineerLocalDone.add(message.id);
   const summary=state.summary??{};setText("engineer-count-pending",summary.pending??0);setText("engineer-count-read",summary.read??0);setText("engineer-count-discarded",summary.discarded??0);setText("engineer-count-expired",summary.expired??0);
   const queue=document.querySelector("#engineer-queue");if(queue)queue.innerHTML=state.pending?.length?state.pending.map((message,index)=>`<article class="engineer-message queue-item" style="--message-colour:${safeColour(message.colour)};--priority-colour:${safeColour(message.priorityColour)}"><strong class="queue-order">${index+1}</strong><div><span>P${message.priority} · ${escapeHtml(message.category)}</span><strong>${escapeHtml(message.spokenText)}</strong><small>${message.expiresAt?`expira em ${Math.max(0,Math.ceil((message.expiresAt-Date.now())/1000))}s`:"sem expiração"}</small></div><button type="button" data-engineer-remove="${message.id}">Remover</button></article>`).join(""):'<div class="empty-state"><strong>Fila vazia</strong><p>Nenhuma mensagem aguardando leitura neste dispositivo.</p></div>';

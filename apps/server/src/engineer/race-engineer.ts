@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { TelemetrySnapshot } from "../telemetry/state/telemetry-state-store.js";
 
@@ -13,6 +14,8 @@ export interface EngineerMessage {
 }
 export interface EngineerState {
   type: "engineerState"; schemaVersion: 1; clientId: string | null; sequence: number;
+  /** Muda quando os IDs das mensagens recomeçam (nova sessão ou reinício do servidor). */
+  epoch: string;
   current: EngineerMessage | null; pending: EngineerMessage[]; messages: EngineerMessage[];
   summary: { pending: number; read: number; discarded: number; expired: number };
 }
@@ -31,6 +34,7 @@ export class RaceEngineer extends EventEmitter {
   private playerCarIndex: number | null = null;
   private currentLap: number | null = null;
   private sequence = 0;
+  private epoch = randomUUID();
   private messageSequence = 0;
   private pendingIds: number[] = [];
   private messages: EngineerMessage[] = [];
@@ -90,7 +94,7 @@ export class RaceEngineer extends EventEmitter {
     const pending = this.pendingIds.map((id) => this.find(id)).filter((message): message is EngineerMessage => Boolean(message) && !client?.acknowledged.has(message!.id));
     const current = pending.find((message) => message.deliveries.some((delivery) => delivery.clientId === clientId && delivery.status === "speaking")) ?? null;
     const discarded = this.messages.filter((message) => ["superseded","deduplicated","removed","error"].includes(message.status)).length;
-    return { type:"engineerState",schemaVersion:1,clientId,sequence:this.sequence,current,pending:pending.map((message)=>this.copy(message)),messages:this.messages.map((message)=>this.copy(message)),
+    return { type:"engineerState",schemaVersion:1,clientId,sequence:this.sequence,epoch:this.epoch,current,pending:pending.map((message)=>this.copy(message)),messages:this.messages.map((message)=>this.copy(message)),
       summary:{ pending:pending.length,read:this.messages.filter((message)=>message.status==="read").length,discarded,expired:this.messages.filter((message)=>message.status==="expired").length } };
   }
 
@@ -150,5 +154,5 @@ export class RaceEngineer extends EventEmitter {
   private find(id:number){return this.records.get(id);}
   private copy(message:EngineerMessage):EngineerMessage{return {...message,deliveries:message.deliveries.map((delivery)=>({...delivery}))};}
   private changed(){this.sequence++;this.emit("changed");}
-  private reset(uid:string|null){this.sessionUid=uid;this.sequence++;this.messageSequence=0;this.pendingIds=[];this.messages=[];this.records.clear();this.dismissals.clear();this.families.clear();this.cooldowns.clear();this.variants.clear();this.lastReportId=0;this.lastFlag=null;this.lastSafetyCar=null;this.lastProximity="clear";this.proximityInvalidSince=null;this.lastStrategy="none";for(const client of this.clients.values())client.acknowledged.clear();}
+  private reset(uid:string|null){this.sessionUid=uid;this.epoch=randomUUID();this.sequence++;this.messageSequence=0;this.pendingIds=[];this.messages=[];this.records.clear();this.dismissals.clear();this.families.clear();this.cooldowns.clear();this.variants.clear();this.lastReportId=0;this.lastFlag=null;this.lastSafetyCar=null;this.lastProximity="clear";this.proximityInvalidSince=null;this.lastStrategy="none";for(const client of this.clients.values())client.acknowledged.clear();}
 }

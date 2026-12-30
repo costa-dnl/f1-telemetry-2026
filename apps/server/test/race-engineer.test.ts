@@ -99,4 +99,11 @@ describe("RaceEngineer", () => {
     let now=1000_000;const engineer=new RaceEngineer(()=>now);engineer.update(snapshot(3));now+=100;engineer.update(snapshot(1));now+=100;engineer.update(snapshot(0));
     expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(["Bandeira verde"]);
   });
+
+  it("changes the epoch whenever message ids restart", () => {
+    const engineer=new RaceEngineer(()=>1000);engineer.update(snapshot());const first=engineer.state(null).epoch;engineer.test();
+    expect(engineer.state(null).epoch).toBe(first);
+    const next=snapshot();next.session.uid="session-2";engineer.update(next);expect(engineer.state(null).epoch).not.toBe(first);
+    expect(new RaceEngineer(()=>1000).state(null).epoch).not.toBe(engineer.state(null).epoch);
+  });
 });
