@@ -21,8 +21,9 @@ export class TelemetryPublisher {
 
   start() {
     this.timer = setInterval(() => {
+      const snapshot = this.store.snapshot(); this.engineer.update(snapshot);
       if (this.clients.size === 0) return;
-      const snapshot = this.store.snapshot(); this.engineer.update(snapshot); const message = JSON.stringify(snapshot);
+      const message = JSON.stringify(snapshot);
       for (const client of this.clients.keys()) if (client.readyState === client.OPEN) client.send(message);
     }, Math.round(1000 / this.rateHz));
   }

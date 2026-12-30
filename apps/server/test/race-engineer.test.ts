@@ -67,4 +67,26 @@ describe("RaceEngineer", () => {
     expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(["Virtual Safety Car"]);
     now=1200;engineer.update(snapshot(0,"clear",status as number));expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(titles);
   });
+
+  it.each([
+    ["Estratégia de box",{fuelRemainingLaps:20,strategy:{pitWindow:{opensInLaps:0},reason:"Pneus",fuelMarginKg:null}}],
+    ["Economize combustível",{fuelRemainingLaps:20,strategy:{pitWindow:null,reason:"Consumo",fuelMarginKg:-1}}]
+  ])("supersedes the pending recommendation %s when it no longer applies", (title,driver) => {
+    let now=1000_000;const engineer=new RaceEngineer(()=>now);const active=snapshot();Object.assign(active.drivers[0],driver);engineer.update(active);
+    expect(engineer.state(null).pending.map((message)=>message.title)).toEqual([title]);
+    now+=100;engineer.update(snapshot());expect(engineer.state(null).pending).toHaveLength(0);expect(engineer.state(null).messages[0].status).toBe("superseded");
+  });
+
+  it("announces the track is clear only after a valid sample", () => {
+    let now=1000_000;const engineer=new RaceEngineer(()=>now);const stale=snapshot();stale.proximity.valid=false;
+    engineer.update(snapshot(0,"left"));now+=600;engineer.update(stale);
+    expect(engineer.state(null).messages.map((message)=>message.title)).toEqual(["Carro à esquerda"]);
+    now+=100;engineer.update(snapshot());expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(["Pista livre"]);
+  });
+
+  it("forgets an old occupied state after a long proximity outage", () => {
+    let now=1000_000;const engineer=new RaceEngineer(()=>now);const stale=snapshot();stale.proximity.valid=false;
+    engineer.update(snapshot(0,"left"));now+=600;engineer.update(stale);now+=4_000;engineer.update(stale);now+=100;engineer.update(snapshot());
+    expect(engineer.state(null).messages.map((message)=>message.title)).toEqual(["Carro à esquerda"]);
+  });
 });
