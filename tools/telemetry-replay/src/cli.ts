@@ -101,7 +101,7 @@ async function analyze() {
   if (!data.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("Invalid capture header");
   let offset = MAGIC.length, records = 0, duplicateFrames = 0, backwardsFrames = 0, accepted = 0, unsupported = 0, invalid = 0;
   const packetIds = new Map<number, number>(), sessionUids = new Map<string, number>(), frames = new Map<string, number>();
-  const packetSizes = new Map<number, Map<number, number>>(), outcomes = new Map<string, { outcome: "accepted" | "unsupported" | "invalid"; error?: string }>();
+  const packetSizes = new Map<number, Map<number, number>>();
   const errors = new Map<string, number>(), formats = new Map<number, number>(), playerIndexes = new Map<number, number>(), trackIds = new Map<number, number>();
   while (offset < data.length) {
     if (offset + 6 > data.length) throw new Error("Truncated capture record header");
@@ -112,22 +112,15 @@ async function analyze() {
     packetIds.set(packetId, (packetIds.get(packetId) ?? 0) + 1); sessionUids.set(sessionUid, (sessionUids.get(sessionUid) ?? 0) + 1);
     const sizes = packetSizes.get(packetId) ?? new Map<number, number>(); sizes.set(length, (sizes.get(length) ?? 0) + 1); packetSizes.set(packetId, sizes);
     const flow = `${sessionUid}:${packetId}`, previous = frames.get(flow); if (previous === frame) duplicateFrames++; else if (previous !== undefined && frame < previous) backwardsFrames++; frames.set(flow, frame);
-    let signature = `${packetId}:${length}`;
-    try { const header = parseHeader(packet); formats.set(header.packetFormat, (formats.get(header.packetFormat) ?? 0) + 1); playerIndexes.set(header.playerCarIndex, (playerIndexes.get(header.playerCarIndex) ?? 0) + 1); signature += `:${header.packetFormat}:${header.packetVersion}:${header.playerCarIndex}`; }
-    catch (error) { signature += ":invalid-header"; }
-    let outcome = outcomes.get(signature);
-    if (!outcome) {
-      try {
-        const parsed = parsePacket(packet); outcome = { outcome: "accepted" };
-        if (parsed.kind === "session") trackIds.set(parsed.session.trackId, (trackIds.get(parsed.session.trackId) ?? 0) + 1);
-      } catch (error) {
-        const unsupportedPacket = error instanceof PacketParseError && error.code === "UNSUPPORTED_PACKET";
-        outcome = { outcome: unsupportedPacket ? "unsupported" : "invalid", error: error instanceof Error ? error.message : String(error) };
-      }
-      outcomes.set(signature, outcome);
+    try { const header = parseHeader(packet); formats.set(header.packetFormat, (formats.get(header.packetFormat) ?? 0) + 1); playerIndexes.set(header.playerCarIndex, (playerIndexes.get(header.playerCarIndex) ?? 0) + 1); }
+    catch { /* parsePacket classifica o cabeçalho inválido abaixo */ }
+    try {
+      const parsed = parsePacket(packet); accepted++;
+      if (parsed.kind === "session") trackIds.set(parsed.session.trackId, (trackIds.get(parsed.session.trackId) ?? 0) + 1);
+    } catch (error) {
+      if (error instanceof PacketParseError && error.code === "UNSUPPORTED_PACKET") unsupported++; else invalid++;
+      const message = error instanceof Error ? error.message : String(error); errors.set(message, (errors.get(message) ?? 0) + 1);
     }
-    if (outcome.outcome === "accepted") accepted++; else if (outcome.outcome === "unsupported") unsupported++; else invalid++;
-    if (outcome.error) errors.set(outcome.error, (errors.get(outcome.error) ?? 0) + 1);
     offset += length; records++;
   }
   const namedPacketIds: Record<number, string> = { 0:"Motion",1:"Session",2:"Lap Data",3:"Event",4:"Participants",5:"Car Setups",6:"Car Telemetry",7:"Car Status",8:"Final Classification",9:"Lobby Info",10:"Car Damage",11:"Session History",12:"Tyre Sets",13:"Motion Ex",14:"Time Trial",15:"Lap Positions",16:"Car Telemetry 2" };
