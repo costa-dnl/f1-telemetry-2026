@@ -36,6 +36,7 @@ export class RaceEngineer extends EventEmitter {
   private messages: EngineerMessage[] = [];
   private records = new Map<number, EngineerMessage>();
   private clients = new Map<string, ClientState>();
+  private dismissals = new Map<number, string>();
   private cooldowns = new Map<string, number>();
   private variants = new Map<string, number>();
   private lastReportId = 0;
@@ -78,8 +79,8 @@ export class RaceEngineer extends EventEmitter {
     this.cleanupDelivered(); this.changed();
   }
 
-  remove(messageId: number, clientId: string) { if (this.terminate(messageId, "removed", `Removida manualmente por ${clientId}`)) this.changed(); }
-  clear(clientId: string) { let changed=false;for(const id of [...this.pendingIds])changed=this.terminate(id,"removed",`Fila limpa por ${clientId}`)||changed;if(changed)this.changed(); }
+  remove(messageId: number, clientId: string) { if (this.dismiss(messageId, clientId, `Removida manualmente por ${clientId}`)) this.changed(); }
+  clear(clientId: string) { let changed=false;for(const id of [...this.pendingIds])changed=this.dismiss(id,clientId,`Fila limpa por ${clientId}`)||changed;if(changed)this.changed(); }
   test() { if (this.enqueue({ category:"info",title:"Teste de rádio",detail:"Mensagem criada pelo controle de teste.",texts:["Teste de rádio"],priority:30,colour:"#8b95a1",key:`test-${this.messageSequence+1}`,ttlMs:30_000,force:true },this.now())) this.changed(); }
 
   state(clientId: string | null): EngineerState {
@@ -113,7 +114,7 @@ export class RaceEngineer extends EventEmitter {
     if(flag===2)return this.enqueue({category:"flag",title:"Bandeira azul",texts:["Bandeira azul","Azul, azul"],priority:90,colour:"#3492ff",key:"flag-blue",family:"flag-blue",ttlMs:12_000,force:true},at);return false;
   }
 
-  private processSafetyCar(snapshot: TelemetrySnapshot, at: number) { const status=snapshot.race.safetyCarStatus;if(status===this.lastSafetyCar)return false;this.lastSafetyCar=status;const changed=this.supersede("safety-car","Estado do Safety Car alterado");if(status===1)return this.enqueue({category:"safetyCar",title:"Safety Car",texts:["Safety Car"],priority:90,colour:"#ffd43b",key:"safety-car",family:"safety-car",ttlMs:30_000,force:true},at)||changed;if(status===2)return this.enqueue({category:"safetyCar",title:"Virtual Safety Car",texts:["Virtual Safety Car"],priority:90,colour:"#ffd43b",key:"vsc",family:"safety-car",ttlMs:30_000,force:true},at)||changed;return changed; }
+  private processSafetyCar(snapshot: TelemetrySnapshot, at: number) { const status=snapshot.race.safetyCarStatus;if(status===this.lastSafetyCar)return false;this.lastSafetyCar=status;const changed=this.supersede("safety-car","Estado do Safety Car alterado");if(status===1)return this.enqueue({category:"safetyCar",title:"Safety Car",texts:["Safety Car"],priority:90,colour:"#ffd43b",key:"safety-car",family:"safety-car",ttlMs:30_000,force:true},at)||changed;if(status===2)return this.enqueue({category:"safetyCar",title:"Virtual Safety Car",texts:["Virtual Safety Car"],priority:90,colour:"#ffd43b",key:"safety-car-virtual",family:"safety-car",ttlMs:30_000,force:true},at)||changed;return changed; }
 
   private processProximity(snapshot: TelemetrySnapshot, at: number) {
     const proximity=snapshot.proximity;let state="clear";if(proximity.valid&&proximity.left==="alongside"&&proximity.right==="alongside")state="both";else if(proximity.valid&&proximity.left==="alongside")state="left";else if(proximity.valid&&proximity.right==="alongside")state="right";
@@ -129,11 +130,18 @@ export class RaceEngineer extends EventEmitter {
   private audit(candidate:Candidate,at:number,status:EngineerStatus,reason:string|null){const priorityColour=candidate.priority>=100?"#ff4655":candidate.priority>=90?"#ffb000":candidate.priority>=70?"#ff8a3d":candidate.priority>=50?"#3492ff":"#8b95a1";const message:EngineerMessage={id:++this.messageSequence,sessionUid:this.sessionUid,createdAt:at,lap:this.currentLap,category:candidate.category,title:candidate.title,detail:candidate.detail??"",spokenText:candidate.texts[0],priority:candidate.priority,colour:candidate.colour,priorityColour,key:candidate.key,expiresAt:candidate.ttlMs===null?null:at+(candidate.ttlMs??15_000),playerCarIndex:this.playerCarIndex,status,reason,deliveries:[]};this.records.set(message.id,message);this.messages.unshift(message);if(this.messages.length>200){const removed=this.messages.pop()!;if(!this.pendingIds.includes(removed.id))this.records.delete(removed.id);}return message;}
   private supersede(family:string,reason:string){let changed=false;for(const id of [...this.pendingIds]){const message=this.find(id);if(message&&(message.key===family||message.key.startsWith(family)))changed=this.terminate(id,"superseded",reason)||changed;}return changed;}
   private expire(at:number){let changed=false;for(const id of [...this.pendingIds]){const message=this.find(id);if(message?.expiresAt!=null&&message.expiresAt<=at)changed=this.terminate(id,"expired","Validade encerrada antes da leitura")||changed;}return changed;}
-  private terminate(id:number,status:EngineerStatus,reason:string){const index=this.pendingIds.indexOf(id);if(index<0)return false;this.pendingIds.splice(index,1);const message=this.find(id);if(message){message.status=status;message.reason=reason;if(!this.messages.includes(message))this.records.delete(id);}return true;}
-  private cleanupDelivered(){const active=[...this.clients.entries()].filter(([,client])=>client.connected&&client.voiceEnabled);if(!active.length)return;for(const id of [...this.pendingIds])if(active.every(([,client])=>client.acknowledged.has(id))){const message=this.find(id);this.pendingIds.splice(this.pendingIds.indexOf(id),1);if(message){message.status=message.deliveries.some((delivery)=>delivery.status==="read")?"read":"error";message.reason=message.status==="error"?"Falha de reprodução em todos os leitores ativos":null;if(!this.messages.includes(message))this.records.delete(id);}}}
+  private dismiss(id:number,clientId:string,reason:string){
+    if(!this.pendingIds.includes(id))return false;const client=this.clients.get(clientId);
+    if(client?.acknowledged.has(id))return false;client?.acknowledged.add(id);this.dismissals.set(id,reason);
+    const waiting=[...this.clients.entries()].some(([otherId,other])=>otherId!==clientId&&other.connected&&other.voiceEnabled&&!other.acknowledged.has(id));
+    if(waiting)return true;
+    return this.find(id)?.deliveries.some((delivery)=>delivery.status==="read")?this.terminate(id,"read",null):this.terminate(id,"removed",reason);
+  }
+  private terminate(id:number,status:EngineerStatus,reason:string|null){const index=this.pendingIds.indexOf(id);if(index<0)return false;this.pendingIds.splice(index,1);this.dismissals.delete(id);const message=this.find(id);if(message){message.status=status;message.reason=reason;if(!this.messages.includes(message))this.records.delete(id);}return true;}
+  private cleanupDelivered(){const active=[...this.clients.entries()].filter(([,client])=>client.connected&&client.voiceEnabled);if(!active.length)return;for(const id of [...this.pendingIds])if(active.every(([,client])=>client.acknowledged.has(id))){const dismissed=this.dismissals.get(id);if(this.find(id)?.deliveries.some((delivery)=>delivery.status==="read"))this.terminate(id,"read",null);else if(dismissed)this.terminate(id,"removed",dismissed);else this.terminate(id,"error","Falha de reprodução em todos os leitores ativos");}}
   private sortPending(){this.pendingIds.sort((a,b)=>{const left=this.find(a)!,right=this.find(b)!;return right.priority-left.priority||left.createdAt-right.createdAt||left.id-right.id;});}
   private find(id:number){return this.records.get(id);}
   private copy(message:EngineerMessage):EngineerMessage{return {...message,deliveries:message.deliveries.map((delivery)=>({...delivery}))};}
   private changed(){this.sequence++;this.emit("changed");}
-  private reset(uid:string|null){this.sessionUid=uid;this.sequence++;this.messageSequence=0;this.pendingIds=[];this.messages=[];this.records.clear();this.cooldowns.clear();this.variants.clear();this.lastReportId=0;this.lastFlag=null;this.lastSafetyCar=null;this.lastProximity="clear";this.lastStrategy="none";for(const client of this.clients.values())client.acknowledged.clear();}
+  private reset(uid:string|null){this.sessionUid=uid;this.sequence++;this.messageSequence=0;this.pendingIds=[];this.messages=[];this.records.clear();this.dismissals.clear();this.cooldowns.clear();this.variants.clear();this.lastReportId=0;this.lastFlag=null;this.lastSafetyCar=null;this.lastProximity="clear";this.lastStrategy="none";for(const client of this.clients.values())client.acknowledged.clear();}
 }

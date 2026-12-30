@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { TelemetrySnapshot } from "../src/telemetry/state/telemetry-state-store.js";
 import { RaceEngineer } from "../src/engineer/race-engineer.js";
 
-function snapshot(flag = 0, proximity: "clear" | "left" | "right" | "both" = "clear"): TelemetrySnapshot {
+function snapshot(flag = 0, proximity: "clear" | "left" | "right" | "both" = "clear", safetyCarStatus = 0): TelemetrySnapshot {
   const left = proximity === "left" || proximity === "both" ? "alongside" : "clear";
   const right = proximity === "right" || proximity === "both" ? "alongside" : "clear";
   return { type:"telemetrySnapshot",schemaVersion:1,sequence:1,generatedAt:0,session:{uid:"session-1",timeSeconds:10},
     connection:{status:"connected",lastSeenAt:0,packetsPerSecond:60},car:{currentLap:3},
-    race:{flag,safetyCarStatus:0},classification:[{carIndex:0,player:true}],drivers:[{carIndex:0,player:true,currentLap:3,strategy:null}],
+    race:{flag,safetyCarStatus},classification:[{carIndex:0,player:true}],drivers:[{carIndex:0,player:true,currentLap:3,strategy:null}],
     proximity:{valid:true,left,right,rapidApproach:null,updatedAt:0},report:[] } as unknown as TelemetrySnapshot;
 }
 
@@ -47,5 +47,24 @@ describe("RaceEngineer", () => {
     const engineer=new RaceEngineer(()=>1000);engineer.update(snapshot());engineer.test();engineer.test();engineer.clear("client-one");
     expect(engineer.state(null).pending).toHaveLength(0);expect(engineer.state(null).messages).toHaveLength(2);
     expect(engineer.state(null).messages.every((message)=>message.status==="removed")).toBe(true);
+  });
+
+  it("keeps a message pending for other readers when one reader removes it", () => {
+    const engineer=new RaceEngineer(()=>1000);engineer.update(snapshot());engineer.setClientState("client-one",true);engineer.setClientState("client-two",true);engineer.test();
+    const id=engineer.state("client-one").pending[0].id;engineer.remove(id,"client-one");
+    expect(engineer.state("client-one").pending).toHaveLength(0);expect(engineer.state("client-two").pending).toHaveLength(1);
+    engineer.acknowledge("client-two",id,"read");expect(engineer.state(null).pending).toHaveLength(0);expect(engineer.state(null).messages[0].status).toBe("read");
+  });
+
+  it("clears only the requesting reader's queue and ends the message when every reader removed it", () => {
+    const engineer=new RaceEngineer(()=>1000);engineer.update(snapshot());engineer.setClientState("client-one",true);engineer.setClientState("client-two",true);engineer.test();engineer.test();
+    engineer.clear("client-one");expect(engineer.state("client-one").pending).toHaveLength(0);expect(engineer.state("client-two").pending).toHaveLength(2);
+    engineer.clear("client-two");expect(engineer.state(null).pending).toHaveLength(0);expect(engineer.state(null).messages.every((message)=>message.status==="removed")).toBe(true);
+  });
+
+  it.each([[0,[]],[1,["Safety Car"]]])("supersedes a pending virtual safety car when the status becomes %i", (status,titles) => {
+    let now=1000;const engineer=new RaceEngineer(()=>now);engineer.update(snapshot());now=1100;engineer.update(snapshot(0,"clear",2));
+    expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(["Virtual Safety Car"]);
+    now=1200;engineer.update(snapshot(0,"clear",status as number));expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(titles);
   });
 });
