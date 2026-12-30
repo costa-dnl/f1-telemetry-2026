@@ -26,12 +26,18 @@ export class RaceStrategyCalculator {
 
   updateStatus(fuelKg: number, tyreAgeLaps: number) {
     if (Number.isFinite(fuelKg) && fuelKg >= 0) this.fuelKg = fuelKg;
-    if (Number.isFinite(tyreAgeLaps) && tyreAgeLaps >= 0) this.tyreAgeLaps = tyreAgeLaps;
+    if (Number.isFinite(tyreAgeLaps) && tyreAgeLaps >= 0) {
+      if (this.tyreAgeLaps !== null && tyreAgeLaps < this.tyreAgeLaps) this.resetTyreSet();
+      this.tyreAgeLaps = tyreAgeLaps;
+    }
   }
 
   updateWear(values: number[]) {
     const valid = values.filter((value) => Number.isFinite(value) && value >= 0 && value <= 100);
-    if (valid.length) this.wearPercent = valid.reduce((sum, value) => sum + value, 0) / valid.length;
+    if (!valid.length) return;
+    const wear = valid.reduce((sum, value) => sum + value, 0) / valid.length;
+    if (this.wearPercent !== null && wear < this.wearPercent - 0.5) this.resetTyreSet();
+    this.wearPercent = wear;
   }
 
   updateLap(data: StrategyLapData) {
@@ -85,6 +91,8 @@ export class RaceStrategyCalculator {
 
   reset() { this.lap = null; this.fuelKg = null; this.lapStartFuelKg = null; this.wearPercent = null; this.lapStartWearPercent = null; this.tyreAgeLaps = null; this.resetSamples(); }
 
+  /** Descarta a referência do jogo anterior; a volta da troca é parcial e não vira amostra. */
+  private resetTyreSet() { this.wearSamples = []; this.wearPercent = null; this.lapStartWearPercent = null; }
   private resetSamples() { this.fuelSamples = []; this.wearSamples = []; this.lapStartFuelKg = this.fuelKg; this.lapStartWearPercent = this.wearPercent; }
   private addSample(target: number[], value: number, minimum: number, maximum: number) { if (value < minimum || value > maximum) return;target.push(value);if(target.length>5)target.shift(); }
   private average(values: number[]) { return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null; }
