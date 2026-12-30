@@ -81,3 +81,5 @@ Arquivos `.f1tr`, `captures/` e `recordings-protected/` são ignorados independe
 Copyright (C) 2026 costa-dnl
 
 Este projeto é distribuído sob a [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`), sem qualquer garantia.
+
+Exceção: os traçados em `assets/tracks/` são baseados em [f1-circuits-svg](https://github.com/julesr0y/f1-circuits-svg), de ROY Jules (julesr0y), e permanecem sob a licença [CC BY 4.0](assets/tracks/LICENSE-CC-BY-4.0.txt). Detalhes em [assets/tracks/README.md](assets/tracks/README.md).

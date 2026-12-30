@@ -12,4 +12,7 @@ export * from "./packets/event.js";
 export * from "./packets/motion.js";
 export * from "./packets/participants.js";
 export * from "./packets/tyre-sets.js";
+export * from "./packets/lap-positions.js";
+export * from "./packets/car-setups.js";
+export * from "./packets/motion-ex.js";
 export * from "./dispatch/parse-packet.js";

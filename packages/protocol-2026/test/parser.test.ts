@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CAR_TELEMETRY_PACKET_SIZE, CAR_TELEMETRY_RECORD_SIZE, HEADER_SIZE,
   LAP_DATA_PACKET_SIZE, LAP_DATA_RECORD_SIZE, PacketId, PacketParseError,
-  SESSION_HISTORY_PACKET_SIZE, parseHeader, parsePacket
+  SESSION_HISTORY_PACKET_SIZE, LAP_POSITIONS_PACKET_SIZE, CAR_SETUPS_PACKET_SIZE, MOTION_EX_PACKET_SIZE, parseHeader, parsePacket
 } from "../src/index.js";
 import { writeHeader } from "./builders.js";
 
@@ -39,10 +39,10 @@ describe("F1 2026 packet parser", () => {
   it("parses active participant names", () => {
     const buffer = writeHeader(Buffer.alloc(1470), PacketId.Participants);
     buffer.writeUInt8(2, HEADER_SIZE);
-    const first = HEADER_SIZE + 1; buffer.writeUInt8(0, first); buffer.writeUInt16LE(44, first + 1); buffer.writeUInt16LE(7, first + 5); buffer.writeUInt8(81, first + 8); buffer.write("Piloto Teste", first + 10, "utf8"); buffer.writeUInt8(1, first + 42);
+    const first = HEADER_SIZE + 1; buffer.writeUInt8(0, first); buffer.writeUInt16LE(44, first + 1); buffer.writeUInt16LE(7, first + 5); buffer.writeUInt8(81, first + 8); buffer.write("Piloto Teste", first + 10, "utf8"); buffer.writeUInt8(1, first + 42); buffer.writeUInt8(2, first + 47); buffer.writeUInt8(255, first + 48); buffer.writeUInt8(32, first + 49); buffer.writeUInt8(16, first + 50); buffer.writeUInt8(20, first + 51); buffer.writeUInt8(40, first + 52); buffer.writeUInt8(200, first + 53);
     const packet = parsePacket(buffer);
     expect(packet.kind).toBe("participants");
-    if (packet.kind === "participants") expect(packet.participants[0]).toMatchObject({ name: "Piloto Teste", driverId: 44, teamId: 7, raceNumber: 81, telemetryPublic: true });
+    if (packet.kind === "participants") expect(packet.participants[0]).toMatchObject({ name: "Piloto Teste", driverId: 44, teamId: 7, raceNumber: 81, telemetryPublic: true, liveryColours: [{ red: 255, green: 32, blue: 16 }, { red: 20, green: 40, blue: 200 }] });
   });
 
   it("parses lap position, number and times at documented offsets", () => {
@@ -50,13 +50,14 @@ describe("F1 2026 packet parser", () => {
     const offset = HEADER_SIZE + 2 * LAP_DATA_RECORD_SIZE;
     buffer.writeUInt32LE(81_234, offset);
     buffer.writeUInt32LE(34_500, offset + 4);
+    buffer.writeFloatLE(-0.115, offset + 28);
     // Adjacent, distinct sentinels ensure one field cannot accidentally read the other.
     buffer.writeUInt8(3, offset + 32);
     buffer.writeUInt8(18, offset + 33);
     buffer.writeUInt8(2, offset + 34); // pit status
     const packet = parsePacket(buffer);
     expect(packet.kind).toBe("lapData");
-    if (packet.kind === "lapData") expect(packet.player).toMatchObject({ lastLapTimeMs: 81_234, currentLapTimeMs: 34_500, position: 3, currentLap: 18 });
+    if (packet.kind === "lapData") expect(packet.player).toMatchObject({ lastLapTimeMs: 81_234, currentLapTimeMs: 34_500, safetyCarDeltaMs: -115, position: 3, currentLap: 18 });
   });
 
   it("finds the best lap from session history", () => {
@@ -68,6 +69,43 @@ describe("F1 2026 packet parser", () => {
     const packet = parsePacket(buffer);
     expect(packet.kind).toBe("sessionHistory");
     if (packet.kind === "sessionHistory") { expect(packet.bestLapTimeMs).toBe(80_876); expect(packet.laps[2]).toMatchObject({ lapTimeMs: 80_876, sector1TimeMs: 25_100, valid: true }); }
+  });
+
+  it("parses a 24-car lap-position history block", () => {
+    const buffer = writeHeader(Buffer.alloc(LAP_POSITIONS_PACKET_SIZE), PacketId.LapPositions);
+    buffer.writeUInt8(2, HEADER_SIZE);
+    buffer.writeUInt8(50, HEADER_SIZE + 1);
+    buffer.writeUInt8(3, HEADER_SIZE + 2 + 2);
+    buffer.writeUInt8(1, HEADER_SIZE + 2 + 24 + 2);
+    const packet = parsePacket(buffer);
+    expect(packet.kind).toBe("lapPositions");
+    if (packet.kind === "lapPositions") {
+      expect(packet).toMatchObject({ numLaps: 2, lapStart: 50 });
+      expect(packet.laps[0]).toMatchObject({ lapNumber: 51 });
+      expect(packet.laps[0].positions).toHaveLength(24);
+      expect(packet.laps[0].positions[2]).toBe(3);
+      expect(packet.laps[1]).toMatchObject({ lapNumber: 52 });
+      expect(packet.laps[1].positions[2]).toBe(1);
+    }
+  });
+
+  it("parses all 24 car setups and the next front-wing value", () => {
+    const buffer = writeHeader(Buffer.alloc(CAR_SETUPS_PACKET_SIZE), PacketId.CarSetups);
+    const offset = HEADER_SIZE + 2 * 50;
+    buffer.writeUInt8(12, offset); buffer.writeUInt8(9, offset + 1); buffer.writeUInt8(80, offset + 28);
+    buffer.writeFloatLE(22.6, offset + 29); buffer.writeFloatLE(27.5, offset + 46);
+    buffer.writeFloatLE(14.5, HEADER_SIZE + 24 * 50);
+    const packet = parsePacket(buffer);
+    expect(packet.kind).toBe("carSetups");
+    if (packet.kind === "carSetups") { expect(packet.cars).toHaveLength(24); expect(packet.player).toMatchObject({ carIndex: 2, frontWing: 12, rearWing: 9, engineBrakingPercent: 80, fuelLoadKg: 27.5 }); expect(packet.player.tyrePressuresPsi[0]).toBeCloseTo(22.6); expect(packet.nextFrontWingValue).toBeCloseTo(14.5); }
+  });
+
+  it("parses the complete 61-float Motion Ex layout", () => {
+    const buffer = writeHeader(Buffer.alloc(MOTION_EX_PACKET_SIZE), PacketId.MotionEx);
+    buffer.writeFloatLE(1.25, HEADER_SIZE); buffer.writeFloatLE(42.5, HEADER_SIZE + 42 * 4); buffer.writeFloatLE(-0.08, HEADER_SIZE + 52 * 4); buffer.writeFloatLE(0.03, HEADER_SIZE + 60 * 4);
+    const packet = parsePacket(buffer);
+    expect(packet.kind).toBe("motionEx");
+    if (packet.kind === "motionEx") { expect(packet.motionEx.suspensionPosition[0]).toBeCloseTo(1.25); expect(packet.motionEx.frontWheelsAngleRad).toBeCloseTo(42.5); expect(packet.motionEx.chassisPitchRad).toBeCloseTo(-0.08); expect(packet.motionEx.wheelCamberGainRad[3]).toBeCloseTo(0.03); }
   });
 
   it("parses the fitted tyre set and its usable life", () => {

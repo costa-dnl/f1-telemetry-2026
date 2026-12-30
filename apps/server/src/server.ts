@@ -7,6 +7,7 @@ import { CaptureRecorder } from "./telemetry/ingestion/capture-recorder.js";
 import { ConnectionMonitor } from "./telemetry/state/connection-monitor.js";
 import { TelemetryStateStore } from "./telemetry/state/telemetry-state-store.js";
 import { TelemetryPublisher } from "./realtime/telemetry-publisher.js";
+import { RaceEngineer } from "./engineer/race-engineer.js";
 
 const config = loadConfig();
 const diagnostics = new TelemetryDiagnostics();
@@ -15,7 +16,8 @@ const store = new TelemetryStateStore(connection, diagnostics);
 const receiver = new UdpReceiver(config.UDP_HOST, config.UDP_PORT);
 const recorder = new CaptureRecorder(receiver, config.TELEMETRY_CAPTURE_DIR);
 new TelemetryIngestor(receiver, store, diagnostics);
-const publisher = new TelemetryPublisher(store, config.SNAPSHOT_RATE_HZ);
+const engineer = new RaceEngineer();
+const publisher = new TelemetryPublisher(store, config.SNAPSHOT_RATE_HZ, engineer);
 const app = await buildApp(store, diagnostics, publisher, recorder);
 
 receiver.on("receiverError", (error) => app.log.error(error, "UDP receiver error"));

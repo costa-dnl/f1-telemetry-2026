@@ -1,7 +1,8 @@
 import dgram from "node:dgram";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { carDamagePacket, carStatusPacket, carTelemetry2Packet, carTelemetryPacket, eventPacket, lapDataPacket, motionPacket, participantsPacket, sessionHistoryPacket, sessionPacket } from "./packets.js";
+import { HEADER_SIZE, PacketParseError, parseHeader, parsePacket } from "@f1/protocol-2026";
+import { carDamagePacket, carSetupsPacket, carStatusPacket, carTelemetry2Packet, carTelemetryPacket, eventPacket, lapDataPacket, motionExPacket, motionPacket, participantsPacket, sessionHistoryPacket, sessionPacket } from "./packets.js";
 
 const MAGIC = Buffer.from("F1TR2026", "ascii");
 const args = process.argv.slice(2);
@@ -38,6 +39,7 @@ async function simulate() {
     sessionTimeNow = sessionTime;
     frame++;
     await send(socket, motionPacket(frame, sessionTime));
+    await send(socket, motionExPacket(frame, sessionTime));
     await send(socket, carTelemetryPacket(frame, sessionTime));
     await send(socket, lapDataPacket(frame, sessionTime));
     await send(socket, carStatusPacket(frame, sessionTime));
@@ -46,6 +48,7 @@ async function simulate() {
       await send(socket, sessionHistoryPacket(frame, sessionTime));
       await send(socket, carDamagePacket(frame, sessionTime));
       await send(socket, sessionPacket(frame, sessionTime));
+      await send(socket, carSetupsPacket(frame, sessionTime));
     }
     if (frame === 1 || frame % (rateHz * 5) === 0) await send(socket, participantsPacket(frame, sessionTime));
     await emitOnce("collision", 2, "COLL", [6, 7, 1]);
@@ -96,19 +99,37 @@ async function analyze() {
   const file = option("file"); if (!file) throw new Error("Analyze requires --file <capture.f1tr>");
   const data = await readFile(path.resolve(process.env.INIT_CWD ?? process.cwd(), file));
   if (!data.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("Invalid capture header");
-  let offset = MAGIC.length, records = 0, nonIncreasing = 0;
+  let offset = MAGIC.length, records = 0, duplicateFrames = 0, backwardsFrames = 0, accepted = 0, unsupported = 0, invalid = 0;
   const packetIds = new Map<number, number>(), sessionUids = new Map<string, number>(), frames = new Map<string, number>();
+  const packetSizes = new Map<number, Map<number, number>>();
+  const errors = new Map<string, number>(), formats = new Map<number, number>(), playerIndexes = new Map<number, number>(), trackIds = new Map<number, number>();
   while (offset < data.length) {
     if (offset + 6 > data.length) throw new Error("Truncated capture record header");
     const length = data.readUInt16LE(offset + 4); offset += 6;
     if (offset + length > data.length) throw new Error("Truncated capture packet");
-    const packetId = data.readUInt8(offset + 6), sessionUid = data.readBigUInt64LE(offset + 7).toString(), frame = data.readUInt32LE(offset + 23);
-    packetIds.set(packetId, (packetIds.get(packetId) ?? 0) + 1); sessionUids.set(sessionUid, (sessionUids.get(sessionUid) ?? 0) + 1);
-    const flow = `${sessionUid}:${packetId}`, previous = frames.get(flow); if (previous !== undefined && frame <= previous) nonIncreasing++; frames.set(flow, frame);
+    const packet = data.subarray(offset, offset + length);
+    if (length >= HEADER_SIZE) {
+      const packetId = packet.readUInt8(6), sessionUid = packet.readBigUInt64LE(7).toString(), frame = packet.readUInt32LE(23);
+      packetIds.set(packetId, (packetIds.get(packetId) ?? 0) + 1); sessionUids.set(sessionUid, (sessionUids.get(sessionUid) ?? 0) + 1);
+      const sizes = packetSizes.get(packetId) ?? new Map<number, number>(); sizes.set(length, (sizes.get(length) ?? 0) + 1); packetSizes.set(packetId, sizes);
+      const flow = `${sessionUid}:${packetId}`, previous = frames.get(flow); if (previous === frame) duplicateFrames++; else if (previous !== undefined && frame < previous) backwardsFrames++; frames.set(flow, frame);
+    }
+    try { const header = parseHeader(packet); formats.set(header.packetFormat, (formats.get(header.packetFormat) ?? 0) + 1); playerIndexes.set(header.playerCarIndex, (playerIndexes.get(header.playerCarIndex) ?? 0) + 1); }
+    catch { /* parsePacket classifica o cabeçalho inválido abaixo */ }
+    try {
+      const parsed = parsePacket(packet); accepted++;
+      if (parsed.kind === "session") trackIds.set(parsed.session.trackId, (trackIds.get(parsed.session.trackId) ?? 0) + 1);
+    } catch (error) {
+      if (error instanceof PacketParseError && error.code === "UNSUPPORTED_PACKET") unsupported++; else invalid++;
+      const message = error instanceof Error ? error.message : String(error); errors.set(message, (errors.get(message) ?? 0) + 1);
+    }
     offset += length; records++;
   }
+  const namedPacketIds: Record<number, string> = { 0:"Motion",1:"Session",2:"Lap Data",3:"Event",4:"Participants",5:"Car Setups",6:"Car Telemetry",7:"Car Status",8:"Final Classification",9:"Lobby Info",10:"Car Damage",11:"Session History",12:"Tyre Sets",13:"Motion Ex",14:"Time Trial",15:"Lap Positions",16:"Car Telemetry 2" };
+  const packetBreakdown = Object.fromEntries([...packetIds].map(([id, count]) => [id, { name: namedPacketIds[id] ?? "Unknown", count, sizes: Object.fromEntries(packetSizes.get(id) ?? []) }]));
   console.log(JSON.stringify({ file: path.resolve(process.env.INIT_CWD ?? process.cwd(), file), records, bytes: data.length,
-    packetIds: Object.fromEntries(packetIds), sessionUids: Object.fromEntries(sessionUids), nonIncreasingWithinSessionAndType: nonIncreasing, complete: offset === data.length }, null, 2));
+    integrity: { complete: offset === data.length, duplicateFrames, backwardsFrames }, parser: { accepted, unsupported, invalid, errors: Object.fromEntries(errors) },
+    packetIds: packetBreakdown, formats: Object.fromEntries(formats), sessionUids: Object.fromEntries(sessionUids), playerIndexes: Object.fromEntries(playerIndexes), trackIds: Object.fromEntries(trackIds) }, null, 2));
 }
 
 if (command === "simulate") await simulate();

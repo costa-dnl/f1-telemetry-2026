@@ -1,6 +1,5 @@
-import type { PlayerLapData } from "@f1/protocol-2026";
-
 interface Sample { distanceM: number; timeMs: number }
+interface LapDeltaData { currentLap: number; lastLapTimeMs: number; currentLapTimeMs: number; currentLapInvalid: boolean; lapDistanceM: number }
 
 export class DeltaCalculator {
   private lapNumber: number | null = null;
@@ -8,7 +7,7 @@ export class DeltaCalculator {
   private lapValid = true;
   private reference: { lapTimeMs: number; samples: Sample[] } | null = null;
 
-  update(lap: PlayerLapData): number | null {
+  update(lap: LapDeltaData): number | null {
     if (this.lapNumber === null) this.lapNumber = lap.currentLap;
     if (lap.currentLap !== this.lapNumber) {
       if (lap.currentLap > this.lapNumber && this.lapValid && lap.lastLapTimeMs > 0 && this.samples.length >= 10 &&

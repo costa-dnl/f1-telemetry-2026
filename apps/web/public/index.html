@@ -4,8 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b0d10">
-    <title>F1 Telemetry 2026</title>
+    <title>Stunks F1 Telemetry</title>
     <link rel="stylesheet" href="/styles/dashboard.css">
+    <link rel="icon" type="image/png" href="/brand/favicon.png">
+
   </head>
   <body>
     <main class="dashboard">
@@ -25,7 +27,7 @@
       <nav id="sub-nav" class="app-nav" aria-label="Telas do modo atual"></nav>
 
       <section class="view driver-view" data-view="driver" hidden>
-        <div class="driver-toolbar"><div><p class="eyebrow">Visão de corrida</p><h2>Painel do piloto</h2></div><button id="driver-fullscreen" type="button">Tela cheia</button></div>
+        <div class="driver-toolbar"><div><p class="eyebrow">Visão de corrida</p><h2>Painel do piloto</h2></div><div class="driver-toolbar-actions"><button id="driver-mobile-open" class="mobile-open" type="button">Modo mobile</button><button id="driver-fullscreen" type="button">Tela cheia</button></div></div>
         <div id="driver-alert" class="driver-alert clear"><span data-field="driver-alert-label">PISTA LIVRE</span><strong data-field="driver-alert-text">Tudo normal</strong></div>
         <div class="driver-primary">
           <article class="driver-speed"><span>Velocidade</span><strong data-field="driver-speed">—</strong><small data-field="driver-speed-unit">km/h</small></article>
@@ -108,7 +110,18 @@
 
       <section class="view specialist" data-view="strategy" hidden>
         <div class="view-title"><p class="eyebrow">Planejamento da corrida</p><h2>Estratégia e combustível</h2></div>
-        <div class="detail-grid"><article><span>Combustível</span><strong data-field="strategy-fuel">—</strong></article><article><span>Autonomia</span><strong data-field="strategy-laps">—</strong></article><article><span>Idade do pneu</span><strong data-field="strategy-tyre-age">—</strong></article><article><span>Previsão de chuva</span><strong data-field="strategy-rain">—</strong></article></div>
+        <div class="detail-grid strategy-grid">
+          <article><span>Combustível atual</span><strong data-field="strategy-fuel">—</strong></article>
+          <article><span>Consumo médio</span><strong data-field="strategy-consumption">—</strong><small>kg por volta</small></article>
+          <article><span>Necessário até o fim</span><strong data-field="strategy-required">—</strong></article>
+          <article><span>Margem projetada</span><strong data-field="strategy-margin">—</strong></article>
+          <article><span>Autonomia calculada</span><strong data-field="strategy-laps">—</strong></article>
+          <article><span>Desgaste médio</span><strong data-field="strategy-wear-rate">—</strong><small>% por volta</small></article>
+          <article><span>Vida útil estimada</span><strong data-field="strategy-tyre-life">—</strong></article>
+          <article><span>Janela de parada</span><strong data-field="strategy-pit-window">—</strong></article>
+          <article><span>Idade do pneu</span><strong data-field="strategy-tyre-age">—</strong></article>
+          <article><span>Previsão de chuva</span><strong data-field="strategy-rain">—</strong></article>
+        </div>
         <div class="empty-state strategy-advice"><strong data-field="strategy-recommendation">Recomendação estratégica indisponível</strong><p data-field="strategy-confidence">Aguardando dados suficientes e confiáveis.</p></div>
       </section>
 
@@ -131,8 +144,12 @@
       <section class="view specialist" data-view="engineer" hidden>
         <div class="view-title"><p class="eyebrow">Comunicação de corrida</p><h2>Engenheiro</h2></div>
         <div class="engineer-card voice-control"><div class="engineer-icon">◉</div><div class="voice-copy"><strong data-field="voice-status">Engenheiro silenciado</strong><p data-field="voice-detail">Ative o áudio para receber avisos durante a corrida.</p></div><button id="voice-toggle" type="button">Ativar áudio</button><button id="voice-test" type="button">Testar voz</button></div>
-        <div class="voice-settings"><label>Voz<select id="voice-select"><option value="">Automática em português</option></select></label><label>Volume<input id="voice-volume" type="range" min="0" max="1" step="0.05" value="0.85"></label><label><input id="voice-files" type="checkbox" checked> Preferir áudios gravados</label></div>
+        <div class="voice-settings"><label>Voz<select id="voice-select"><option value="">Automática em português</option></select></label><label>Volume<input id="voice-volume" type="range" min="0" max="1" step="0.05" value="0.85"></label><label><input id="voice-files" type="checkbox"> Preferir áudios gravados</label></div>
         <div class="engineer-now"><span>Mensagem atual</span><strong data-field="engineer-current">Nenhuma mensagem</strong></div>
+        <div class="engineer-summary"><article><span>Pendentes</span><strong data-field="engineer-count-pending">0</strong></article><article><span>Lidas</span><strong data-field="engineer-count-read">0</strong></article><article><span>Descartadas</span><strong data-field="engineer-count-discarded">0</strong></article><article><span>Expiradas</span><strong data-field="engineer-count-expired">0</strong></article></div>
+        <div class="engineer-section-title"><div><p class="eyebrow">Ordem local de reprodução</p><h3>Fila de leitura</h3></div><button id="engineer-clear" type="button">Limpar pendentes</button></div>
+        <div id="engineer-queue" class="engineer-list"><div class="empty-state"><strong>Fila vazia</strong><p>Nenhuma mensagem aguardando leitura neste dispositivo.</p></div></div>
+        <div class="engineer-section-title"><div><p class="eyebrow">Últimas 200 decisões</p><h3>Mensagens</h3></div></div>
         <div id="engineer-history" class="race-report"><div class="empty-state"><strong>Histórico vazio</strong><p>As mensagens autorizadas aparecerão aqui.</p></div></div>
       </section>
 
@@ -149,6 +166,53 @@
 
       <footer><span id="ws-status">Painel iniciando…</span><span id="session">Sessão —</span></footer>
     </main>
+
+    <section id="mobile-cockpit" class="mobile-cockpit" aria-label="HUD mobile do piloto" hidden>
+      <div class="mobile-rotate-hint" role="status"><strong>GIRE O CELULAR</strong><span>Esta HUD foi feita para o modo paisagem.</span></div>
+
+      <section class="mobile-hud-page mobile-race-page active" data-mobile-page="race" aria-label="HUD de corrida">
+        <div id="mobile-shift-lights" class="mobile-shift-lights" aria-label="Luzes de troca de marcha"></div>
+        <article class="mobile-stat mobile-position"><span>POS</span><strong data-field="mobile-position">—</strong><small data-field="mobile-nearest">SEM INTERVALO</small></article>
+        <article class="mobile-stat mobile-lap"><span>VOLTA</span><strong data-field="mobile-lap">—/—</strong></article>
+        <article class="mobile-stat mobile-delta"><span>DELTA</span><strong data-field="mobile-delta">—</strong></article>
+        <article class="mobile-stat mobile-fuel"><span>COMBUSTÍVEL</span><strong data-field="mobile-fuel">—</strong><small data-field="mobile-fuel-laps">— voltas</small></article>
+        <div class="mobile-centre">
+          <span class="mobile-speed"><strong data-field="mobile-speed">—</strong> <small data-field="mobile-speed-unit">km/h</small></span>
+          <strong class="mobile-gear" data-field="mobile-gear">—</strong>
+          <section class="mobile-radar" aria-label="Radar de proximidade">
+            <div class="mobile-radar-grid"><i class="radar-axis vertical"></i><i class="radar-axis horizontal"></i><div id="mobile-radar-contacts" class="mobile-radar-contacts"></div><div class="mobile-radar-car"><i></i></div></div>
+            <small data-field="mobile-radar-state">LIVRE</small>
+          </section>
+        </div>
+        <article class="mobile-stat mobile-aero unavailable"><span data-field="mobile-aero-label">DRS</span><strong data-field="mobile-aero">INDISPONÍVEL</strong></article>
+        <article class="mobile-stat mobile-tyre"><span>PNEUS</span><strong data-field="mobile-tyre">—</strong><small data-field="mobile-wear">—</small></article>
+        <article class="mobile-stat mobile-ers"><span>ERS</span><strong data-field="mobile-ers">—%</strong><div class="mobile-resource"><i data-field="mobile-ers-bar"></i></div></article>
+        <div class="mobile-persistent-flag" data-field="mobile-flag">PISTA LIVRE</div>
+      </section>
+
+      <section class="mobile-hud-page mobile-car-page" data-mobile-page="car" aria-label="Estado do carro" hidden>
+        <div class="mobile-page-title"><span>ESTADO DO CARRO</span><strong data-field="mobile-damage-title">SISTEMAS NORMAIS</strong><small>TOQUE PARA MUDAR A TELA</small></div>
+        <div id="mobile-car-diagram" class="mobile-car-diagram"></div>
+        <section class="mobile-car-panel tyre-panel"><header><span>PNEUS</span><small>TEMP · DESGASTE</small></header><div id="mobile-tyre-grid" class="mobile-tyre-grid"></div></section>
+        <section class="mobile-car-panel damage-panel"><header><span>COMPONENTES</span><small>INTEGRIDADE</small></header><div id="mobile-damage-grid" class="mobile-damage-grid"></div></section>
+      </section>
+
+      <section class="mobile-hud-page mobile-track-page" data-mobile-page="track" aria-label="Pista e estratégia" hidden>
+        <div class="mobile-page-title"><span data-field="mobile-track-name">PISTA</span><strong data-field="mobile-session">SESSÃO</strong></div>
+        <div class="mobile-track-map"><svg id="mobile-known-track" aria-label="Mapa conhecido da pista" hidden></svg><canvas id="mobile-minimap"></canvas></div>
+        <div class="mobile-track-info">
+          <article><span>À FRENTE</span><strong data-field="mobile-ahead">—</strong></article>
+          <article><span>ATRÁS</span><strong data-field="mobile-behind">—</strong></article>
+          <article><span>CLIMA</span><strong data-field="mobile-weather">—</strong></article>
+          <article><span>ESTRATÉGIA</span><strong data-field="mobile-strategy">Aguardando dados</strong></article>
+        </div>
+      </section>
+
+      <aside id="mobile-event-overlay" class="mobile-event-overlay" aria-live="assertive" hidden>
+        <strong data-field="mobile-event-title">BANDEIRA AMARELA</strong>
+        <span data-field="mobile-event-detail"></span>
+      </aside>
+    </section>
     <script type="module" src="/scripts/dashboard.js"></script>
   </body>
 </html>
