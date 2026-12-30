@@ -89,4 +89,14 @@ describe("RaceEngineer", () => {
     engineer.update(snapshot(0,"left"));now+=600;engineer.update(stale);now+=4_000;engineer.update(stale);now+=100;engineer.update(snapshot());
     expect(engineer.state(null).messages.map((message)=>message.title)).toEqual(["Carro à esquerda"]);
   });
+
+  it.each([[4,0,[]],[4,1,[]],[2,0,[]],[2,1,[]],[4,2,["Bandeira azul"]],[3,0,["Bandeira verde"]]])("supersedes flag %i when it changes to %i", (from,to,titles) => {
+    let now=1000_000;const engineer=new RaceEngineer(()=>now);engineer.update(snapshot(from as number));expect(engineer.state(null).pending).toHaveLength(1);
+    now+=100;engineer.update(snapshot(to as number));expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(titles);
+  });
+
+  it("keeps the green message when the flag goes back to none", () => {
+    let now=1000_000;const engineer=new RaceEngineer(()=>now);engineer.update(snapshot(3));now+=100;engineer.update(snapshot(1));now+=100;engineer.update(snapshot(0));
+    expect(engineer.state(null).pending.map((message)=>message.title)).toEqual(["Bandeira verde"]);
+  });
 });

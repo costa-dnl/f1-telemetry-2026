@@ -110,10 +110,13 @@ export class RaceEngineer extends EventEmitter {
   }
 
   private processFlags(snapshot: TelemetrySnapshot, at: number) {
-    const flag=snapshot.race.flag;if(flag===this.lastFlag)return false;const previous=this.lastFlag;this.lastFlag=flag;if(previous===3&&(flag===0||flag===1)){this.supersede("flag-yellow","Bandeira verde substituiu a amarela");return this.enqueue({category:"flag",title:"Bandeira verde",texts:["Bandeira verde","Verde agora","Verde, verde","Pista normalizada"],priority:90,colour:"#39d353",key:"flag-green",family:"flag-yellow",ttlMs:8_000,force:true},at);}
+    const flag=snapshot.race.flag;if(flag===this.lastFlag)return false;const previous=this.lastFlag;this.lastFlag=flag;
+    const previousKey=previous===2?"flag-blue":previous===3?"flag-yellow":previous===4?"flag-red":null;
+    const changed=previousKey?this.supersede(previousKey,"Estado da bandeira alterado"):false;
+    if(previous===3&&(flag===0||flag===1)){return this.enqueue({category:"flag",title:"Bandeira verde",texts:["Bandeira verde","Verde agora","Verde, verde","Pista normalizada"],priority:90,colour:"#39d353",key:"flag-green",family:"flag-yellow",ttlMs:8_000,force:true},at);}
     if(flag===3)return this.enqueue({category:"flag",title:"Bandeira amarela",texts:["Bandeira amarela","Amarela à frente"],priority:90,colour:"#ffd43b",key:"flag-yellow",family:"flag-yellow",ttlMs:15_000,force:true},at);
     if(flag===4)return this.enqueue({category:"flag",title:"Bandeira vermelha",texts:["Bandeira vermelha"],priority:90,colour:"#ff4655",key:"flag-red",family:"flag",ttlMs:30_000,force:true},at);
-    if(flag===2)return this.enqueue({category:"flag",title:"Bandeira azul",texts:["Bandeira azul","Azul, azul"],priority:90,colour:"#3492ff",key:"flag-blue",family:"flag-blue",ttlMs:12_000,force:true},at);return false;
+    if(flag===2)return this.enqueue({category:"flag",title:"Bandeira azul",texts:["Bandeira azul","Azul, azul"],priority:90,colour:"#3492ff",key:"flag-blue",family:"flag-blue",ttlMs:12_000,force:true},at);return changed;
   }
 
   private processSafetyCar(snapshot: TelemetrySnapshot, at: number) { const status=snapshot.race.safetyCarStatus;if(status===this.lastSafetyCar)return false;this.lastSafetyCar=status;const changed=this.supersede("safety-car","Estado do Safety Car alterado");if(status===1)return this.enqueue({category:"safetyCar",title:"Safety Car",texts:["Safety Car"],priority:90,colour:"#ffd43b",key:"safety-car",family:"safety-car",ttlMs:30_000,force:true},at)||changed;if(status===2)return this.enqueue({category:"safetyCar",title:"Virtual Safety Car",texts:["Virtual Safety Car"],priority:90,colour:"#ffd43b",key:"safety-car-virtual",family:"safety-car",ttlMs:30_000,force:true},at)||changed;return changed; }
