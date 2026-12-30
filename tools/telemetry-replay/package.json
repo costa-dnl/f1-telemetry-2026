@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "simulate": "tsx src/cli.ts simulate", "replay": "tsx src/cli.ts replay", "analyze": "tsx src/cli.ts analyze" },
-  "dependencies": { "@f1/protocol-2026": "*" },
-  "devDependencies": { "tsx": "^4.20.0" }
+  "scripts": {
+    "simulate": "tsx src/cli.ts simulate",
+    "replay": "tsx src/cli.ts replay",
+    "analyze": "tsx src/cli.ts analyze"
+  },
+  "dependencies": {
+    "@f1/protocol-2026": "*"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.18"
+  }
 }
